@@ -1,0 +1,7 @@
+apiVersion: bonded.dev/v1alpha1
+kind: DataBoundary
+metadata: {name: uk-only, namespace: rag-leaky}
+spec:
+  description: prompts, embeddings and documents stay in the UK
+  regions: [GB]
+  cluster: {region: aws/eu-west-2}

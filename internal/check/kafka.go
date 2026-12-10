@@ -73,6 +73,7 @@ func kafka(s *Stack) {
 			}
 		}
 	}
+	s.kafka = k
 	s.mirrors(k)
 	s.replicators(k)
 	s.connectors(k)

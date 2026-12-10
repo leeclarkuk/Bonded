@@ -1,0 +1,22 @@
+# Two MSK clusters the stacks can mirror their topics to.
+apiVersion: kafka.aws.upbound.io/v1beta3
+kind: Cluster
+metadata: {name: msk-london-dr}
+spec:
+  forProvider:
+    region: eu-west-2
+    clusterName: msk-london-dr
+    kafkaVersion: 3.9.x
+    numberOfBrokerNodes: 3
+    brokerNodeGroupInfo: {instanceType: kafka.m7g.large, clientSubnets: [subnet-0a1, subnet-0b1, subnet-0c1]}
+---
+apiVersion: kafka.aws.upbound.io/v1beta3
+kind: Cluster
+metadata: {name: msk-dublin}
+spec:
+  forProvider:
+    region: eu-west-1
+    clusterName: msk-dublin
+    kafkaVersion: 3.9.x
+    numberOfBrokerNodes: 3
+    brokerNodeGroupInfo: {instanceType: kafka.m7g.large, clientSubnets: [subnet-0d1, subnet-0e1, subnet-0f1]}

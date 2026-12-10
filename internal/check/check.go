@@ -48,7 +48,9 @@ type Stack struct {
 	Cluster  region.Location
 	Warnings []string
 
-	buckets, dbs *index // set by storage, read by later sources
+	buckets, dbs *index            // set by storage, read by later sources
+	kafka        *kafkaIndex       // set by kafka
+	aliases      map[string]string // namespace/name of a Service the manifests don't hold: the node behind it
 }
 
 // Source reads one kind of manifest into a stack's graph. Sources run in
@@ -56,7 +58,7 @@ type Stack struct {
 type Source func(s *Stack)
 
 // sources are run in order for every boundary.
-var sources = []Source{workloads, storage, kafka}
+var sources = []Source{workloads, storage, kafka, telemetry}
 
 // Run checks every DataBoundary in the input.
 func Run(in *load.Input) *Report {
@@ -74,7 +76,7 @@ func boundary(in *load.Input, b v1alpha1.DataBoundary) (Result, []string) {
 	allowed, _ := region.NewBoundary(b.Spec.Regions)
 	cluster, _ := region.Parse(b.Spec.Cluster.Region)
 
-	s := &Stack{In: in, Graph: flow.New(), Boundary: b, Cluster: cluster}
+	s := &Stack{In: in, Graph: flow.New(), Boundary: b, Cluster: cluster, aliases: map[string]string{}}
 	for _, src := range sources {
 		src(s)
 	}

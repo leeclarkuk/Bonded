@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: qdrant, namespace: rag-leaky}
+data:
+  production.yaml: |
+    storage:
+      snapshots_config:
+        snapshots_storage: s3
+        s3_config:
+          bucket: acme-leaky-vectors-backup
+          region: eu-west-2
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: qdrant, namespace: rag-leaky}
+spec:
+  serviceName: qdrant
+  selector: {matchLabels: {app: qdrant}}
+  template:
+    metadata: {labels: {app: qdrant}}
+    spec:
+      containers:
+        - name: qdrant
+          image: qdrant/qdrant:v1.15.0
+          volumeMounts: [{name: config, mountPath: /qdrant/config/production.yaml, subPath: production.yaml}]
+      volumes:
+        - {name: config, configMap: {name: qdrant}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: qdrant, namespace: rag-leaky}
+spec:
+  selector: {app: qdrant}
+  ports: [{name: http, port: 6333}]
+---
+apiVersion: s3.aws.upbound.io/v1beta2
+kind: Bucket
+metadata:
+  name: leaky-vectors-backup
+  annotations: {crossplane.io/external-name: acme-leaky-vectors-backup}
+spec:
+  forProvider: {region: eu-west-2}

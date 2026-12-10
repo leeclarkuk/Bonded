@@ -1,0 +1,22 @@
+apiVersion: s3.aws.upbound.io/v1beta2
+kind: Bucket
+metadata:
+  name: london-vectors-dr
+  annotations: {crossplane.io/external-name: acme-london-vectors-dr}
+spec:
+  forProvider: {region: eu-west-2}
+---
+apiVersion: s3.aws.upbound.io/v1beta2
+kind: BucketReplicationConfiguration
+metadata: {name: london-vectors-dr}
+spec:
+  forProvider:
+    region: eu-west-2
+    bucketRef: {name: london-vectors-backup}
+    role: arn:aws:iam::111122223333:role/s3-replication
+    rule:
+      - id: dr
+        status: Enabled
+        filter: {}
+        deleteMarkerReplication: {status: Disabled}
+        destination: {bucketRef: {name: london-vectors-dr}}

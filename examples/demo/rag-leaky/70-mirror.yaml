@@ -1,0 +1,15 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaMirrorMaker2
+metadata: {name: dr, namespace: rag-leaky}
+spec:
+  replicas: 1
+  target:
+    alias: dr
+    bootstrapServers: b-1.msk-dublin.p7m4w2.c2.kafka.eu-west-1.amazonaws.com:9098
+    groupId: mm2-dr
+    configStorageTopic: mm2-dr-config
+    statusStorageTopic: mm2-dr-status
+    offsetStorageTopic: mm2-dr-offsets
+  mirrors:
+    - source: {alias: local, bootstrapServers: "rag-kafka-bootstrap:9092"}
+      topicsPattern: documents

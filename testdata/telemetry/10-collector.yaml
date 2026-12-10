@@ -1,0 +1,37 @@
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata: {name: otel, namespace: observability}
+spec:
+  mode: deployment
+  config:
+    receivers:
+      otlp:
+        protocols: {grpc: {endpoint: 0.0.0.0:4317}, http: {endpoint: 0.0.0.0:4318}}
+    processors:
+      batch: {}
+    exporters:
+      otlphttp/honeycomb:
+        endpoint: https://api.honeycomb.io
+        headers: {x-honeycomb-team: "${env:HONEYCOMB_API_KEY}"}
+      otlphttp/metrics:
+        endpoint: https://api.eu1.honeycomb.io
+      debug: {}
+    service:
+      pipelines:
+        traces: {receivers: [otlp], processors: [batch], exporters: [otlphttp/honeycomb, debug]}
+        metrics: {receivers: [otlp], processors: [batch], exporters: [otlphttp/metrics]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: chat, namespace: rag}
+spec:
+  selector: {matchLabels: {app: chat}}
+  template:
+    metadata: {labels: {app: chat}}
+    spec:
+      containers:
+        - name: chat
+          image: example/chat:1.0
+          env:
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-collector.observability.svc:4317"}
+            - {name: OTEL_SERVICE_NAME, value: chat}

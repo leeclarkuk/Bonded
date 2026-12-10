@@ -1,0 +1,59 @@
+apiVersion: batch/v1
+kind: Job
+metadata: {name: eval, namespace: rag}
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: eval
+          image: example/eval:1.0
+          env: [{name: LANGSMITH_TRACING, value: "true"}]
+---
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata: {name: sidecar, namespace: rag}
+spec:
+  mode: sidecar
+  config:
+    receivers:
+      otlp:
+        protocols: {grpc: {endpoint: 0.0.0.0:4317}}
+    exporters:
+      awsxray: {region: us-west-2}
+    service:
+      pipelines:
+        traces: {receivers: [otlp], exporters: [awsxray]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ui, namespace: rag}
+spec:
+  selector: {matchLabels: {app: ui}}
+  template:
+    metadata:
+      labels: {app: ui}
+      annotations: {sidecar.opentelemetry.io/inject: "true"}
+    spec:
+      containers:
+        - name: ui
+          image: example/ui:1.0
+          env: [{name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://localhost:4317"}]
+---
+apiVersion: opentelemetry.io/v1alpha1
+kind: Instrumentation
+metadata: {name: python, namespace: rag}
+spec:
+  exporter: {endpoint: "http://otel-collector.observability:4318"}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: retriever, namespace: rag}
+spec:
+  selector: {matchLabels: {app: retriever}}
+  template:
+    metadata:
+      labels: {app: retriever}
+      annotations: {instrumentation.opentelemetry.io/inject-python: "true"}
+    spec:
+      containers: [{name: retriever, image: example/retriever:1.0}]

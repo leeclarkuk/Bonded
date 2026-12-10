@@ -14,10 +14,17 @@ PROVIDER_CRDS := s3.aws.upbound.io_buckets s3.aws.upbound.io_bucketreplicationco
 # Strimzi release whose CRDs the Kafka manifests are checked against.
 STRIMZI ?= 1.3.1
 STRIMZI_CRDS := 040-Crd-kafka 041-Crd-kafkaconnect 043-Crd-kafkatopic 047-Crd-kafkaconnector 048-Crd-kafkamirrormaker2
+# OpenTelemetry operator release whose CRDs the telemetry manifests are checked against.
+OTEL_OPERATOR ?= v0.165.0
+OTEL_CRDS := opentelemetry.io_opentelemetrycollectors opentelemetry.io_instrumentations
 # Manifests checked against a real API server.
-VALIDATE ?= testdata/storage testdata/kafka
+VALIDATE ?= testdata/storage testdata/kafka testdata/telemetry examples/demo
+# Applied for real first, so the dry run has its namespaces: namespace
+# files, then the rest of each directory's 00- files.
+NAMESPACES := $(wildcard $(addsuffix /00-namespaces.yaml,$(VALIDATE)) $(addsuffix /*/00-namespaces.yaml,$(VALIDATE)))
+SETUP := $(NAMESPACES) $(filter-out $(NAMESPACES),$(wildcard $(addsuffix /00-*.yaml,$(VALIDATE)) $(addsuffix /*/00-*.yaml,$(VALIDATE))))
 
-.PHONY: build test lint kind-up kind-validate kind-down
+.PHONY: build test lint demo kind-up kind-validate kind-down
 
 build:
 	$(GO) build -o bin/bonded ./cmd/bonded
@@ -27,6 +34,10 @@ test:
 
 lint:
 	golangci-lint run ./...
+
+# Exits 2: rag-london stays in the UK, rag-leaky does not.
+demo: build
+	./bin/bonded check -f examples/demo
 
 kind-up:
 	kind get clusters | grep -qx $(CLUSTER) || kind create cluster --name $(CLUSTER) --wait 120s
@@ -41,15 +52,22 @@ kind-up:
 	for c in $(STRIMZI_CRDS); do curl -fsSL -o $@/$$c.yaml \
 		https://raw.githubusercontent.com/strimzi/strimzi-kafka-operator/$(STRIMZI)/packaging/install/cluster-operator/$$c.yaml || exit 1; done
 
-# Loads Bonded's CRD, provider-aws's and Strimzi's into a real API server, then
-# server-side dry-runs the manifests. Unknown fields fail (strict
-# validation), so this also checks the provider field names Bonded reads.
-kind-validate: kind-up .cache/crds-$(PROVIDER_AWS) .cache/strimzi-$(STRIMZI)
+.cache/otel-operator-$(OTEL_OPERATOR):
+	mkdir -p $@
+	for c in $(OTEL_CRDS); do curl -fsSL -o $@/$$c.yaml \
+		https://raw.githubusercontent.com/open-telemetry/opentelemetry-operator/$(OTEL_OPERATOR)/config/crd/bases/$$c.yaml || exit 1; done
+
+# Loads Bonded's CRD and those of provider-aws, Strimzi and the OpenTelemetry
+# operator into a real API server, then server-side dry-runs the manifests.
+# Unknown fields fail (strict validation), so this also checks the field
+# names Bonded reads.
+kind-validate: kind-up .cache/crds-$(PROVIDER_AWS) .cache/strimzi-$(STRIMZI) .cache/otel-operator-$(OTEL_OPERATOR)
 	kubectl --context kind-$(CLUSTER) apply -f config/crd/
 	kubectl --context kind-$(CLUSTER) apply --server-side $(addprefix -f .cache/crds-$(PROVIDER_AWS)/,$(addsuffix .yaml,$(PROVIDER_CRDS)))
 	kubectl --context kind-$(CLUSTER) apply --server-side $(addprefix -f .cache/strimzi-$(STRIMZI)/,$(addsuffix .yaml,$(STRIMZI_CRDS)))
+	kubectl --context kind-$(CLUSTER) apply --server-side $(addprefix -f .cache/otel-operator-$(OTEL_OPERATOR)/,$(addsuffix .yaml,$(OTEL_CRDS)))
 	kubectl --context kind-$(CLUSTER) wait --for condition=established crd --all --timeout=60s
-	for d in $(VALIDATE); do kubectl --context kind-$(CLUSTER) apply -f $$d/00-boundary.yaml || exit 1; done
+	kubectl --context kind-$(CLUSTER) apply $(addprefix -f ,$(SETUP))
 	kubectl --context kind-$(CLUSTER) apply --dry-run=server -R $(addprefix -f ,$(VALIDATE))
 
 kind-down:

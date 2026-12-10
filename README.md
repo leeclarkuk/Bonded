@@ -5,16 +5,33 @@ follows every path a prompt, an embedding or a document can take out of the
 stack, from the manifests alone, and fails if any of them ends outside
 those regions.
 
-Gateways enforce residency on the model call. The other paths are easier to
-miss: a trace exporter that ships prompts to a US endpoint, a backup bucket
-that replicates to another region, a mirror that copies a topic to another
-cluster. Bonded reads those from the same manifests the stack is deployed
-from, so the answer to "where does our data go?" comes from the config, not
-from a contract.
+```
+$ bonded check -f examples/demo
+✗ DataBoundary/rag-leaky/uk-only "prompts, embeddings and documents stay in the UK": 3 path(s) leave GB
+  Egress     all data reach Bucket/leaky-vectors-dr in aws/us-east-1 (US)
+             via StatefulSet/rag-leaky/qdrant → [ConfigMap qdrant/production.yaml] Bucket/leaky-vectors-backup → [replication BucketReplicationConfiguration/leaky-vectors-dr] Bucket/leaky-vectors-dr
+  Egress     all data reach Cluster/msk-dublin in aws/eu-west-1 (IE)
+             via Deployment/rag-leaky/ingest → [env KAFKA_BOOTSTRAP_SERVERS] Kafka/rag-leaky/rag → [KafkaMirrorMaker2/rag-leaky/dr: documents] Cluster/msk-dublin
+  Egress     prompts, documents, telemetry reach api.honeycomb.io in US
+             via Deployment/rag-leaky/chat → [env OTEL_EXPORTER_OTLP_ENDPOINT] OpenTelemetryCollector/rag-leaky/otel → [traces exporter otlphttp/apm] api.honeycomb.io
+✓ DataBoundary/rag-london/uk-only keeps its data in GB (4 workload(s) followed)
+```
 
-Bonded is early. It follows storage, replication and Kafka today.
-Telemetry exporters, model endpoints, egress policy and Snowflake are being
-added one at a time.
+Both stacks run in eu-west-2 (London). Apart from their names they differ
+in three files. In rag-leaky the trace exporter sends prompts to a US
+endpoint, the vector store's backup bucket replicates to us-east-1, and a
+MirrorMaker 2 job copies the documents topic to an MSK cluster in Dublin.
+In rag-london the same three go to Tempo in the cluster, a second London
+bucket and an MSK cluster in London.
+
+Gateways enforce residency on the model call. The other paths are easier to
+miss, and they're the ones above. Bonded reads them from the same manifests
+the stack is deployed from, so the answer to "where does our data go?"
+comes from the config, not from a contract.
+
+Bonded is early. It follows storage, replication, Kafka and telemetry
+today. Model endpoints, egress policy and Snowflake are being added one at
+a time.
 
 ## The API
 
@@ -81,13 +98,47 @@ Bonded follows:
   connector is followed from its source cluster to its target. Other source
   connectors bring data in, so they're skipped.
 
+**Telemetry.** Traces and logs can hold prompts, completions and retrieved
+documents. Metrics hold telemetry only. A workload reaches a collector or a
+tracing backend through:
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT` and the per-signal `_TRACES_`, `_LOGS_` and
+  `_METRICS_` variables;
+- the OpenTelemetry operator's sidecar (`sidecar.opentelemetry.io/inject`)
+  and auto-instrumentation (`instrumentation.opentelemetry.io/inject-*`,
+  read from the `Instrumentation`'s exporter endpoint);
+- Langfuse and LangSmith settings, including the vendor's default host when
+  tracing is switched on and no host is set;
+- a collector's `filelog` receiver, which reads every pod's logs.
+
+Bonded reads each collector's config, from an `OpenTelemetryCollector` or a
+ConfigMap a workload mounts, and follows every pipeline to its exporters.
+An in-cluster endpoint is followed through its Service to the workloads its
+selector matches, so a collector that forwards to another collector is
+followed to the end. An endpoint whose Service isn't in the manifests, or
+has no selector, is Unresolved: a collector Bonded can't see could send
+data anywhere.
+
+No processor is taken to remove prompts. They can sit in span attributes,
+span events and log bodies under several conventions, and config can't
+prove every one is gone. If a pipeline relies on redaction, accept the path
+with an exception that says so:
+
+```yaml
+exceptions:
+  - to: api.eu1.honeycomb.io
+    data: [prompt, document, telemetry]
+    reason: redaction processor keeps only http.* attributes; reviewed 2026-12
+```
+
 Snowflake account URLs (`<account>.eu-west-2.aws.snowflakecomputing.com`)
 are placed by the region in them. An org-account URL has no region, so it
 is Unresolved until `spec.endpoints` places it.
 
-`make kind-validate` dry-runs the test manifests against provider-aws
-v2.10.0's and Strimzi 1.3.1's CRDs on a kind cluster, with strict field
-validation, so the field names Bonded reads are real.
+`make kind-validate` dry-runs the test manifests and the demo against the
+CRDs of provider-aws v2.10.0, Strimzi 1.3.1 and the OpenTelemetry operator
+v0.165.0 on a kind cluster, with strict field validation, so the field
+names Bonded reads are real.
 
 ## What a result means
 
@@ -118,6 +169,7 @@ only as the managed resources they render, so render them first.
 
 ```
 make build
+make demo                                    # exits 2: rag-leaky leaves the UK
 ./bin/bonded check -f ./manifests            # exit 2 if any path leaves a boundary
 ./bin/bonded check -f ./manifests -o json
 ```

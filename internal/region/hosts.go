@@ -80,6 +80,17 @@ func Host(host string) (loc Location, why string, ok bool) {
 		}
 		return Location{}, "", false
 	}
+	// <region>-<n>.in.applicationinsights.azure.com, from a connection
+	// string's IngestionEndpoint.
+	if strings.HasSuffix(host, ".applicationinsights.azure.com") {
+		first, _, _ := strings.Cut(host, ".")
+		r := strings.TrimRight(strings.TrimRight(first, "0123456789"), "-")
+		if _, known := countries["azure"][r]; known {
+			l, _ := Cloud("azure", r)
+			return l, "Azure Monitor regional endpoint", true
+		}
+		return Location{}, "", false
+	}
 	if strings.HasSuffix(host, ".snowflakecomputing.com") {
 		if l, ok := snowflake(host); ok {
 			return l, "Snowflake account URL", true
@@ -96,27 +107,28 @@ func Host(host string) (loc Location, why string, ok bool) {
 // the data it receives. The longest match wins, so a regional subdomain
 // beats its parent.
 var saas = map[string]Location{
-	"api.openai.com":         {Country: "US"},
-	"api.anthropic.com":      {Country: "US"},
-	"api.cohere.com":         {Country: "US"},
-	"api.cohere.ai":          {Country: "US"},
-	"api.mistral.ai":         {Country: "EU"},
-	"datadoghq.com":          {Country: "US"},
-	"us3.datadoghq.com":      {Country: "US"},
-	"us5.datadoghq.com":      {Country: "US"},
-	"ap1.datadoghq.com":      {Country: "JP"},
-	"datadoghq.eu":           {Country: "EU"},
-	"api.honeycomb.io":       {Country: "US"},
-	"api.eu1.honeycomb.io":   {Country: "EU"},
-	"cloud.langfuse.com":     {Country: "EU"},
-	"us.cloud.langfuse.com":  {Country: "US"},
-	"ingest.sentry.io":       {Country: "US"},
-	"ingest.us.sentry.io":    {Country: "US"},
-	"ingest.de.sentry.io":    {Country: "DE"},
-	"otlp.nr-data.net":       {Country: "US"},
-	"otlp.eu01.nr-data.net":  {Country: "EU"},
-	"smith.langchain.com":    {Country: "US"},
-	"eu.smith.langchain.com": {Country: "EU"},
+	"api.openai.com":             {Country: "US"},
+	"api.anthropic.com":          {Country: "US"},
+	"api.cohere.com":             {Country: "US"},
+	"api.cohere.ai":              {Country: "US"},
+	"api.mistral.ai":             {Country: "EU"},
+	"datadoghq.com":              {Country: "US"},
+	"us3.datadoghq.com":          {Country: "US"},
+	"us5.datadoghq.com":          {Country: "US"},
+	"ap1.datadoghq.com":          {Country: "JP"},
+	"datadoghq.eu":               {Country: "EU"},
+	"api.honeycomb.io":           {Country: "US"},
+	"api.eu1.honeycomb.io":       {Country: "EU"},
+	"cloud.langfuse.com":         {Country: "EU"},
+	"us.cloud.langfuse.com":      {Country: "US"},
+	"ingest.sentry.io":           {Country: "US"},
+	"ingest.us.sentry.io":        {Country: "US"},
+	"ingest.de.sentry.io":        {Country: "DE"},
+	"otlp.nr-data.net":           {Country: "US"},
+	"otlp.eu01.nr-data.net":      {Country: "EU"},
+	"smith.langchain.com":        {Country: "US"},
+	"eu.smith.langchain.com":     {Country: "EU"},
+	"eu.api.smith.langchain.com": {Country: "EU"},
 }
 
 func saasHost(host string) (Location, bool) {

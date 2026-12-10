@@ -1,0 +1,27 @@
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata: {name: rag, namespace: rag-leaky}
+spec:
+  kafka:
+    listeners:
+      - {name: plain, port: 9092, type: internal, tls: false}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata: {name: documents, namespace: rag-leaky, labels: {strimzi.io/cluster: rag}}
+spec: {partitions: 6, replicas: 3}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ingest, namespace: rag-leaky}
+spec:
+  selector: {matchLabels: {app: ingest}}
+  template:
+    metadata: {labels: {app: ingest}}
+    spec:
+      containers:
+        - name: ingest
+          image: ghcr.io/example/rag-ingest:1.4.0
+          env:
+            - {name: KAFKA_BOOTSTRAP_SERVERS, value: "rag-kafka-bootstrap:9092"}
+            - {name: DOCUMENTS_TOPIC, value: documents}
