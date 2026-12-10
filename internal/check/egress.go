@@ -137,11 +137,13 @@ func selector(sel map[string]any, get getter) tri {
 				r = is(vals[got])
 			}
 		case "NotIn":
-			r = maybe
-			if there == yes {
+			switch there {
+			case yes:
 				r = is(!vals[got])
-			} else if there == no {
+			case no:
 				r = yes
+			default:
+				r = maybe
 			}
 		case "Exists":
 			r = there

@@ -110,3 +110,20 @@ func TestModulesByDirectory(t *testing.T) {
 		t.Error("a syntax error should fail")
 	}
 }
+
+// As in Terraform, *.auto.tfvars files come after terraform.tfvars, so
+// they win.
+func TestTfvarsOrder(t *testing.T) {
+	ms, err := Load(write(t, map[string]string{
+		"main.tf":          `variable "v" {}` + "\n" + `resource "x" "y" { v = var.v }`,
+		"a.auto.tfvars":    `v = "auto"`,
+		"terraform.tfvars": `v = "base"`,
+		"z.auto.tfvars":    `v = "last"`,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := ms[0].Resources[0].Str("v"); got != "last" {
+		t.Errorf("v = %q, want the last auto.tfvars", got)
+	}
+}

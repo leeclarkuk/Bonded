@@ -47,11 +47,11 @@ func np(name, selector, egress string) string {
 		"spec:\n  podSelector: " + selector + "\n  policyTypes: [Egress]\n  egress: " + egress + "\n---\n"
 }
 
-func cnp(name, ns, selector, rules string) string {
+func cnp(ns, selector, rules string) string {
 	kind := "CiliumNetworkPolicy"
-	meta := "{name: " + name + ", namespace: " + ns + "}"
+	meta := "{name: p, namespace: " + ns + "}"
 	if ns == "" {
-		kind, meta = "CiliumClusterwideNetworkPolicy", "{name: "+name+"}"
+		kind, meta = "CiliumClusterwideNetworkPolicy", "{name: p}"
 	}
 	return "apiVersion: cilium.io/v2\nkind: " + kind + "\nmetadata: " + meta + "\n" +
 		"spec:\n  endpointSelector: " + selector + "\n" + rules + "\n---\n"
@@ -86,21 +86,21 @@ func TestEgressPolicy(t *testing.T) {
 			"apiVersion: policy.networking.k8s.io/v1alpha1\nkind: AdminNetworkPolicy\nmetadata: {name: x}\nspec: {priority: 1, subject: {namespaces: {}}}\n---\n",
 			[]string{leaves}, 0},
 
-		{"Cilium FQDN", "", openai + cnp("p", "app", "{}", "  egress: [{toFQDNs: [{matchName: api.openai.com}]}]"), []string{leaves}, 0},
-		{"Cilium FQDN pattern", "", openai + cnp("p", "app", "{}", `  egress: [{toFQDNs: [{matchPattern: "*.openai.com"}]}]`), []string{leaves}, 0},
-		{"Cilium other FQDN", "", openai + cnp("p", "app", "{}", `  egress: [{toFQDNs: [{matchPattern: "*.example.com"}]}]`), nil, 1},
-		{"Cilium FQDN for every host", "", openai + cnp("p", "app", "{}", `  egress: [{toFQDNs: [{matchPattern: "*"}]}]`), []string{leaves, open}, 0},
-		{"Cilium deny all", "", openai + cnp("p", "app", "{}", "  egress: [{}]"), nil, 1},
-		{"Cilium world", "", openai + cnp("p", "app", "{}", "  egress: [{toEntities: [world]}]"), []string{leaves, open}, 0},
-		{"Cilium cluster", "", openai + cnp("p", "app", "{}", "  egress: [{toEntities: [cluster]}]"), nil, 1},
-		{"Cilium ports only", "", openai + cnp("p", "app", "{}", "  egress: [{toPorts: [{ports: [{port: \"443\"}]}]}]"), []string{leaves, open}, 0},
-		{"Cilium deny wins", "", openai + cnp("p", "app", "{}", "  egress: [{toEntities: [all]}]\n  egressDeny: [{toEntities: [world]}]"), nil, 1},
-		{"Cilium deny on some ports", "", openai + cnp("p", "app", "{}", "  egress: [{toEntities: [all]}]\n  egressDeny: [{toEntities: [world], toPorts: [{ports: [{port: \"80\"}]}]}]"), []string{leaves}, 0},
-		{"Cilium without default deny", "", openai + cnp("p", "app", "{}", "  enableDefaultDeny: {egress: false}\n  egress: [{toEntities: [cluster]}]"), []string{leaves, open}, 0},
-		{"Cilium in another namespace", "", openai + cnp("p", "other", "{}", "  egress: [{}]"), []string{leaves, open}, 0},
-		{"Cilium clusterwide by namespace", "", openai + cnp("p", "", "{matchLabels: {k8s:io.kubernetes.pod.namespace: app}}", "  egress: [{toEntities: [cluster]}]"), nil, 1},
-		{"Cilium by namespace label", "team: rag", openai + cnp("p", "", "{matchLabels: {io.cilium.k8s.namespace.labels.team: rag}}", "  egress: [{}]"), nil, 1},
-		{"Cilium and NetworkPolicy add up", "", openai + np("deny", "{}", "[]") + cnp("p", "app", "{}", "  egress: [{toFQDNs: [{matchName: api.openai.com}]}]"), []string{leaves}, 0},
+		{"Cilium FQDN", "", openai + cnp("app", "{}", "  egress: [{toFQDNs: [{matchName: api.openai.com}]}]"), []string{leaves}, 0},
+		{"Cilium FQDN pattern", "", openai + cnp("app", "{}", `  egress: [{toFQDNs: [{matchPattern: "*.openai.com"}]}]`), []string{leaves}, 0},
+		{"Cilium other FQDN", "", openai + cnp("app", "{}", `  egress: [{toFQDNs: [{matchPattern: "*.example.com"}]}]`), nil, 1},
+		{"Cilium FQDN for every host", "", openai + cnp("app", "{}", `  egress: [{toFQDNs: [{matchPattern: "*"}]}]`), []string{leaves, open}, 0},
+		{"Cilium deny all", "", openai + cnp("app", "{}", "  egress: [{}]"), nil, 1},
+		{"Cilium world", "", openai + cnp("app", "{}", "  egress: [{toEntities: [world]}]"), []string{leaves, open}, 0},
+		{"Cilium cluster", "", openai + cnp("app", "{}", "  egress: [{toEntities: [cluster]}]"), nil, 1},
+		{"Cilium ports only", "", openai + cnp("app", "{}", "  egress: [{toPorts: [{ports: [{port: \"443\"}]}]}]"), []string{leaves, open}, 0},
+		{"Cilium deny wins", "", openai + cnp("app", "{}", "  egress: [{toEntities: [all]}]\n  egressDeny: [{toEntities: [world]}]"), nil, 1},
+		{"Cilium deny on some ports", "", openai + cnp("app", "{}", "  egress: [{toEntities: [all]}]\n  egressDeny: [{toEntities: [world], toPorts: [{ports: [{port: \"80\"}]}]}]"), []string{leaves}, 0},
+		{"Cilium without default deny", "", openai + cnp("app", "{}", "  enableDefaultDeny: {egress: false}\n  egress: [{toEntities: [cluster]}]"), []string{leaves, open}, 0},
+		{"Cilium in another namespace", "", openai + cnp("other", "{}", "  egress: [{}]"), []string{leaves, open}, 0},
+		{"Cilium clusterwide by namespace", "", openai + cnp("", "{matchLabels: {k8s:io.kubernetes.pod.namespace: app}}", "  egress: [{toEntities: [cluster]}]"), nil, 1},
+		{"Cilium by namespace label", "team: rag", openai + cnp("", "{matchLabels: {io.cilium.k8s.namespace.labels.team: rag}}", "  egress: [{}]"), nil, 1},
+		{"Cilium and NetworkPolicy add up", "", openai + np("deny", "{}", "[]") + cnp("app", "{}", "  egress: [{toFQDNs: [{matchName: api.openai.com}]}]"), []string{leaves}, 0},
 
 		{"Istio registry only", "istio-injection: enabled", openai + sidecarCR("REGISTRY_ONLY"), nil, 1},
 		{"Istio with a ServiceEntry", "istio-injection: enabled", openai + sidecarCR("REGISTRY_ONLY") + seCR("api.openai.com"), []string{leaves}, 0},
@@ -190,7 +190,7 @@ func TestBlockedBucket(t *testing.T) {
 		want         []string
 	}{
 		{"pods only", np("p", "{}", "[{to: [{podSelector: {}}]}]"), nil},
-		{"by FQDN", cnp("p", "app", "{}", `  egress: [{toFQDNs: [{matchPattern: "*.amazonaws.com"}]}]`), []string{"Egress Bucket/us-bucket"}},
+		{"by FQDN", cnp("app", "{}", `  egress: [{toFQDNs: [{matchPattern: "*.amazonaws.com"}]}]`), []string{"Egress Bucket/us-bucket"}},
 	} {
 		if got := tos(egressRun(t, "", "", body+c.policy)); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: findings = %v, want %v", c.name, got, c.want)

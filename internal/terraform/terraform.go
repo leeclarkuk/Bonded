@@ -108,7 +108,9 @@ func loadModule(dir string, files []string) (*Module, error) {
 			}
 		}
 	}
-	sort.SliceStable(tfvars, func(i, j int) bool { return filepath.Base(tfvars[i]) == "terraform.tfvars" })
+	sort.SliceStable(tfvars, func(i, j int) bool {
+		return filepath.Base(tfvars[i]) == "terraform.tfvars" && filepath.Base(tfvars[j]) != "terraform.tfvars"
+	})
 	for _, f := range tfvars {
 		b, err := parse(f)
 		if err != nil {
