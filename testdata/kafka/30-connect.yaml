@@ -1,0 +1,48 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaConnect
+metadata: {name: connect, namespace: rag}
+spec:
+  replicas: 1
+  bootstrapServers: rag-kafka-bootstrap:9092
+  groupId: connect
+  configStorageTopic: connect-config
+  statusStorageTopic: connect-status
+  offsetStorageTopic: connect-offsets
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaConnector
+metadata: {name: archive, namespace: rag, labels: {strimzi.io/cluster: connect}}
+spec:
+  class: io.confluent.connect.s3.S3SinkConnector
+  tasksMax: 1
+  config:
+    topics: documents
+    s3.bucket.name: acme-archive-us
+    s3.region: us-east-1
+    key.converter.schema.registry.url: https://registry.us.example.com
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaConnector
+metadata: {name: search, namespace: rag, labels: {strimzi.io/cluster: connect}}
+spec:
+  class: io.aiven.kafka.connect.opensearch.OpensearchSinkConnector
+  config:
+    topics: chunks
+    connection.url: http://opensearch.rag.svc:9200
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaConnector
+metadata: {name: warehouse, namespace: rag, labels: {strimzi.io/cluster: connect}}
+spec:
+  class: com.snowflake.kafka.connector.SnowflakeSinkConnector
+  config:
+    topics: documents
+    snowflake.url.name: xy12345.eu-west-2.aws.snowflakecomputing.com:443
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaConnector
+metadata: {name: crm-in, namespace: rag, labels: {strimzi.io/cluster: connect}}
+spec:
+  class: io.debezium.connector.postgresql.PostgresConnector
+  config:
+    database.hostname: crm.us.example.com

@@ -50,12 +50,13 @@ func TestBoundary(t *testing.T) {
 
 func TestHostOf(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://API.example.com:443/v1": "api.example.com",
-		"otel-collector:4317":            "otel-collector",
-		"dns:///otel.observability:4317": "otel.observability",
-		"api.example.com/v1/traces":      "api.example.com",
-		"api.example.com":                "api.example.com",
-		"  ":                             "",
+		"https://API.example.com:443/v1":            "api.example.com",
+		"otel-collector:4317":                       "otel-collector",
+		"dns:///otel.observability:4317":            "otel.observability",
+		"api.example.com/v1/traces":                 "api.example.com",
+		"api.example.com":                           "api.example.com",
+		"jdbc:postgresql://db.example.com:5432/rag": "db.example.com",
+		"  ": "",
 	} {
 		if got := HostOf(in); got != want {
 			t.Errorf("HostOf(%q) = %q, want %q", in, got, want)
@@ -83,24 +84,30 @@ func TestInCluster(t *testing.T) {
 
 func TestHost(t *testing.T) {
 	for host, want := range map[string]Location{
-		"bedrock-runtime.eu-west-2.amazonaws.com":   {Region: "aws/eu-west-2", Country: "GB"},
-		"s3.us-east-1.amazonaws.com":                {Region: "aws/us-east-1", Country: "US"},
-		"s3-eu-west-1.amazonaws.com":                {Region: "aws/eu-west-1", Country: "IE"},
-		"logs-us-east-1.s3.eu-west-2.amazonaws.com": {Region: "aws/eu-west-2", Country: "GB"},
-		"europe-west2-aiplatform.googleapis.com":    {Region: "gcp/europe-west2", Country: "GB"},
-		"api.openai.com":                            {Country: "US"},
-		"api.eu1.honeycomb.io":                      {Country: "EU"},
-		"api.honeycomb.io":                          {Country: "US"},
-		"trace.agent.datadoghq.eu":                  {Country: "EU"},
-		"http-intake.logs.us5.datadoghq.com":        {Country: "US"},
-		"o123.ingest.de.sentry.io":                  {Country: "DE"},
+		"bedrock-runtime.eu-west-2.amazonaws.com":                  {Region: "aws/eu-west-2", Country: "GB"},
+		"s3.us-east-1.amazonaws.com":                               {Region: "aws/us-east-1", Country: "US"},
+		"s3-eu-west-1.amazonaws.com":                               {Region: "aws/eu-west-1", Country: "IE"},
+		"logs-us-east-1.s3.eu-west-2.amazonaws.com":                {Region: "aws/eu-west-2", Country: "GB"},
+		"europe-west2-aiplatform.googleapis.com":                   {Region: "gcp/europe-west2", Country: "GB"},
+		"api.openai.com":                                           {Country: "US"},
+		"api.eu1.honeycomb.io":                                     {Country: "EU"},
+		"api.honeycomb.io":                                         {Country: "US"},
+		"trace.agent.datadoghq.eu":                                 {Country: "EU"},
+		"http-intake.logs.us5.datadoghq.com":                       {Country: "US"},
+		"o123.ingest.de.sentry.io":                                 {Country: "DE"},
+		"xy12345.eu-west-2.aws.snowflakecomputing.com":             {Region: "aws/eu-west-2", Country: "GB"},
+		"xy12345.uk-south.azure.snowflakecomputing.com":            {Region: "azure/uksouth", Country: "GB"},
+		"xy12345.europe-west2.gcp.snowflakecomputing.com":          {Region: "gcp/europe-west2", Country: "GB"},
+		"xy12345.eu-west-1.snowflakecomputing.com":                 {Region: "aws/eu-west-1", Country: "IE"},
+		"xy12345.us-east-2.aws.privatelink.snowflakecomputing.com": {Region: "aws/us-east-2", Country: "US"},
 	} {
 		got, _, ok := Host(host)
 		if !ok || got != want {
 			t.Errorf("Host(%q) = %v, %v; want %v", host, got, ok, want)
 		}
 	}
-	for _, host := range []string{"s3.amazonaws.com", "aiplatform.googleapis.com", "llm.internal.example.co.uk", "my-openai.openai.azure.com"} {
+	for _, host := range []string{"s3.amazonaws.com", "aiplatform.googleapis.com", "llm.internal.example.co.uk", "my-openai.openai.azure.com",
+		"acme-analytics.snowflakecomputing.com", "xy12345.snowflakecomputing.com"} {
 		if l, _, ok := Host(host); ok {
 			t.Errorf("Host(%q) = %v; want unplaced", host, l)
 		}

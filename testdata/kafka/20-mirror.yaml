@@ -1,0 +1,26 @@
+apiVersion: kafka.aws.upbound.io/v1beta3
+kind: Cluster
+metadata: {name: msk-dublin}
+spec:
+  forProvider:
+    region: eu-west-1
+    clusterName: msk-dublin
+    kafkaVersion: 3.9.x
+    numberOfBrokerNodes: 3
+    brokerNodeGroupInfo: {instanceType: kafka.m7g.large, clientSubnets: [subnet-a, subnet-b, subnet-c]}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaMirrorMaker2
+metadata: {name: dr, namespace: rag}
+spec:
+  replicas: 1
+  target:
+    alias: dublin
+    bootstrapServers: b-1.msk-dublin.abc123.c2.kafka.eu-west-1.amazonaws.com:9098,b-2.msk-dublin.abc123.c2.kafka.eu-west-1.amazonaws.com:9098
+    groupId: mm2-dr
+    configStorageTopic: mm2-dr-config
+    statusStorageTopic: mm2-dr-status
+    offsetStorageTopic: mm2-dr-offsets
+  mirrors:
+    - source: {alias: london, bootstrapServers: "rag-kafka-bootstrap:9092"}
+      topicsPattern: "documents|chunks"

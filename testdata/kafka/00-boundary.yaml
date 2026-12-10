@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: rag}
+---
+apiVersion: bonded.dev/v1alpha1
+kind: DataBoundary
+metadata: {name: uk-only, namespace: rag}
+spec:
+  regions: [GB]
+  cluster: {region: aws/eu-west-2}

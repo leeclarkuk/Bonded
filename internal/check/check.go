@@ -47,6 +47,8 @@ type Stack struct {
 	Boundary v1alpha1.DataBoundary
 	Cluster  region.Location
 	Warnings []string
+
+	buckets, dbs *index // set by storage, read by later sources
 }
 
 // Source reads one kind of manifest into a stack's graph. Sources run in
@@ -54,7 +56,7 @@ type Stack struct {
 type Source func(s *Stack)
 
 // sources are run in order for every boundary.
-var sources = []Source{workloads, storage}
+var sources = []Source{workloads, storage, kafka}
 
 // Run checks every DataBoundary in the input.
 func Run(in *load.Input) *Report {

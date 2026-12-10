@@ -16,6 +16,7 @@ func HostOf(endpoint string) string {
 		return ""
 	}
 	s = strings.TrimPrefix(s, "dns:///")
+	s = strings.TrimPrefix(s, "jdbc:")
 	if strings.Contains(s, "://") {
 		u, err := url.Parse(s)
 		if err != nil {
@@ -79,6 +80,12 @@ func Host(host string) (loc Location, why string, ok bool) {
 		}
 		return Location{}, "", false
 	}
+	if strings.HasSuffix(host, ".snowflakecomputing.com") {
+		if l, ok := snowflake(host); ok {
+			return l, "Snowflake account URL", true
+		}
+		return Location{}, "", false
+	}
 	if l, ok := saasHost(host); ok {
 		return l, "known SaaS endpoint", true
 	}
@@ -121,4 +128,33 @@ func saasHost(host string) (Location, bool) {
 		}
 	}
 	return loc, found
+}
+
+// snowflake reads the region in an account locator URL:
+// <locator>.<region>[.<cloud>][.privatelink].snowflakecomputing.com.
+// Snowflake writes Azure regions with hyphens (uk-south) where Azure
+// doesn't (uksouth). An org-account URL (<org>-<account>) has no region.
+func snowflake(host string) (Location, bool) {
+	labels := strings.Split(strings.TrimSuffix(host, ".snowflakecomputing.com"), ".")
+	if n := len(labels); n > 0 && labels[n-1] == "privatelink" {
+		labels = labels[:n-1]
+	}
+	switch len(labels) {
+	case 2: // locator.region: the AWS regions that need no cloud suffix
+		if m := awsRegion.FindStringSubmatch(labels[1]); m != nil && m[0] == m[1] {
+			l, err := Cloud("aws", labels[1])
+			return l, err == nil
+		}
+	case 3:
+		r := labels[1]
+		switch labels[2] {
+		case "aws", "gcp":
+			l, err := Cloud(labels[2], r)
+			return l, err == nil
+		case "azure":
+			l, err := Cloud("azure", strings.ReplaceAll(r, "-", ""))
+			return l, err == nil
+		}
+	}
+	return Location{}, false
 }

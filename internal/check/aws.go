@@ -110,10 +110,62 @@ func (x *index) lookup(from managed, fields map[string]any, field string) (manag
 	}
 	name := v
 	if strings.HasPrefix(v, "arn:") {
-		name = v[strings.LastIndexAny(v, ":/")+1:]
+		name = arnName(v)
 	}
 	m, ok := x.byName[name]
 	return m, v, ok
+}
+
+// arnName is the resource name in an ARN: "rag-pg" in
+// arn:aws:rds:eu-west-2:1:db:rag-pg, "b" in arn:aws:s3:::b, and "c" in
+// arn:aws:kafka:eu-west-1:1:cluster/c/uuid.
+func arnName(arn string) string {
+	parts := strings.SplitN(arn, ":", 6)
+	if len(parts) < 6 {
+		return arn
+	}
+	res := parts[5]
+	if typ, rest, ok := strings.Cut(res, "/"); ok && (typ == "cluster" || typ == "replicator") {
+		name, _, _ := strings.Cut(rest, "/")
+		return name
+	}
+	return res[strings.LastIndexAny(res, ":/")+1:]
+}
+
+// arnRegion places an ARN by its region field, if it has one.
+func arnRegion(arn string) (region.Location, bool) {
+	parts := strings.SplitN(arn, ":", 6)
+	if len(parts) < 6 || parts[3] == "" {
+		return region.Location{}, false
+	}
+	l, err := region.Cloud("aws", parts[3])
+	return l, err == nil
+}
+
+// bucketTargets returns the buckets text names: any s3:// URI or S3 ARN,
+// and any token that is the name of a bucket in the manifests. A URI or
+// ARN for a bucket that isn't in the manifests becomes an Unresolved
+// node.
+func (s *Stack) bucketTargets(text string) []string {
+	text = strings.ToLower(text)
+	var out []string
+	for _, re := range []*regexp.Regexp{s3URI, s3ARN} {
+		for _, m := range re.FindAllStringSubmatch(text, -1) {
+			if b, ok := s.buckets.byName[m[1]]; ok {
+				out = append(out, b.id)
+				continue
+			}
+			id := "s3://" + m[1]
+			s.Graph.Add(flow.Node{ID: id, Unresolved: "bucket not in the manifests, so its region is unknown"})
+			out = append(out, id)
+		}
+	}
+	for _, t := range token.FindAllString(text, -1) {
+		if b, ok := s.buckets.byName[t]; ok {
+			out = append(out, b.id)
+		}
+	}
+	return out
 }
 
 var (
@@ -138,6 +190,7 @@ func storage(s *Stack) {
 		s.place(m)
 		dbs.add(m)
 	}
+	s.buckets, s.dbs = buckets, dbs
 	s.replication(buckets)
 	s.replicas(dbs)
 	s.backupCopies(dbs)
@@ -156,22 +209,8 @@ func storage(s *Stack) {
 			}
 		}
 		for _, st := range c.settings {
-			text := strings.ToLower(st.text)
-			for _, re := range []*regexp.Regexp{s3URI, s3ARN} {
-				for _, m := range re.FindAllStringSubmatch(text, -1) {
-					if b, ok := buckets.byName[m[1]]; ok {
-						link(b.id, st.where)
-						continue
-					}
-					id := "s3://" + m[1]
-					s.Graph.Add(flow.Node{ID: id, Unresolved: "bucket not in the manifests, so its region is unknown"})
-					link(id, st.where)
-				}
-			}
-			for _, t := range token.FindAllString(text, -1) {
-				if b, ok := buckets.byName[t]; ok {
-					link(b.id, st.where)
-				}
+			for _, to := range s.bucketTargets(st.text) {
+				link(to, st.where)
 			}
 		}
 		// Crossplane writes a database's endpoint and password to its
