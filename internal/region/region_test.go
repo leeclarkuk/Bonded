@@ -141,3 +141,37 @@ func TestBedrockModel(t *testing.T) {
 		t.Errorf("global location prints as %q", s)
 	}
 }
+
+func TestSnowflake(t *testing.T) {
+	for id, want := range map[string]string{
+		"AWS_EU_WEST_2":        "aws/eu-west-2 (GB)",
+		"PUBLIC.AWS_US_EAST_1": "aws/us-east-1 (US)",
+		"AZURE_UKSOUTH":        "azure/uksouth (GB)",
+		"GCP_EUROPE_WEST2":     "gcp/europe-west2 (GB)",
+	} {
+		l, err := SnowflakeRegion(id)
+		if err != nil || l.String() != want {
+			t.Errorf("SnowflakeRegion(%q) = %v, %v; want %s", id, l, err, want)
+		}
+	}
+	for _, bad := range []string{"", "EU_WEST_2", "AWS"} {
+		if _, err := SnowflakeRegion(bad); err == nil {
+			t.Errorf("SnowflakeRegion(%q) should fail", bad)
+		}
+	}
+	for ident, want := range map[string]string{
+		"ACME.PROD":             "acme-prod.snowflakecomputing.com",
+		`"ACME"."DR_LONDON"`:    "acme-dr-london.snowflakecomputing.com",
+		`"ACME"."PROD"."DOCS"`:  "acme-prod.snowflakecomputing.com",
+		"acme-prod":             "acme-prod.snowflakecomputing.com",
+		"xy12345.eu-west-2.aws": "xy12345.eu-west-2.aws.snowflakecomputing.com",
+		"ACME-PROD.privatelink.snowflakecomputing.com": "acme-prod.snowflakecomputing.com",
+	} {
+		if got, ok := SnowflakeAccount(ident); !ok || got != want {
+			t.Errorf("SnowflakeAccount(%q) = %q, %v; want %q", ident, got, ok, want)
+		}
+	}
+	if h := SnowflakeHost("xy12345.eu-west-2.privatelink.snowflakecomputing.com"); h != "xy12345.eu-west-2.privatelink.snowflakecomputing.com" {
+		t.Errorf("a locator URL keeps its labels: %q", h)
+	}
+}

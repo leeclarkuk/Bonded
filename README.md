@@ -34,7 +34,7 @@ the stack is deployed from, so the answer to "where does our data go?"
 comes from the config, not from a contract.
 
 Bonded is early. It follows storage, replication, Kafka, telemetry, model
-endpoints and egress policy today. Snowflake is next.
+endpoints, egress policy and Snowflake today.
 
 ## The API
 
@@ -186,15 +186,45 @@ policies it is given, and that the manifests hold every policy that
 applies to the stack. The JSON report lists each blocked flow under
 `blocked`, with the policies that block it.
 
-Snowflake account URLs (`<account>.eu-west-2.aws.snowflakecomputing.com`)
-are placed by the region in them. An org-account URL has no region, so it
-is Unresolved until `spec.endpoints` places it.
+**Snowflake.** Snowflake isn't in Kubernetes manifests, so Bonded reads
+the Terraform that manages it. Give `-f` a directory with `.tf` files and
+Bonded reads them alongside the manifests, one module per directory.
+
+A workload reaches an account through `SNOWFLAKE_ACCOUNT`,
+`SNOWFLAKE_HOST`, or a `*.snowflakecomputing.com` URL anywhere in its
+config. An account is named by its org-account URL
+(`acme-prod.snowflakecomputing.com`), however it is written, so the
+workload and the Terraform meet at the same node. From there Bonded
+follows, with the snowflakedb/snowflake provider:
+
+- replication: `snowflake_failover_group` and `snowflake_replication_group`
+  when they carry databases, shares or listings, `replication` on a
+  `snowflake_database`, and the secondaries that replicate from an account;
+- sharing: `snowflake_share` accounts, and the accounts and regions a
+  `snowflake_listing` manifest targets, which Snowflake fulfils by
+  replicating the data;
+- storage: external stages and external volumes, to the bucket or
+  storage account their URL names.
+
+An account is placed by `spec.endpoints`, by the `snowflake_account`
+resource that creates it, or by the region in a locator URL
+(`xy12345.eu-west-2.aws.snowflakecomputing.com`). Anything else is
+Unresolved: an org-account URL has no region in it. A stage's bucket is
+placed from the manifests, an `aws_s3_bucket`, `google_storage_bucket` or
+`azurerm_storage_account` in the Terraform, or an S3 access point ARN.
+
+Bonded doesn't run Terraform. Variables take their defaults and any
+`terraform.tfvars` or `*.auto.tfvars`, and locals are worked out from
+them. A value that comes from state, a data source, another resource or a
+module is unknown, and a flow that depends on one is Unresolved. Modules
+aren't followed, and Terraform's JSON syntax isn't read.
 
 `make kind-validate` dry-runs the test manifests and the demo against the
 CRDs of provider-aws v2.10.0, Strimzi 1.3.1, the OpenTelemetry operator
 v0.165.0, Envoy AI Gateway v1.3.0, Envoy Gateway v1.10.0, Cilium v1.20.2
 and Istio 1.32.0 on a kind cluster, with strict field validation, so the
-field names Bonded reads are real.
+field names Bonded reads are real. `make tf-validate` checks the Snowflake
+Terraform against the provider's schema, at v2.25.0.
 
 ## What a result means
 
@@ -231,6 +261,7 @@ make build
 make demo                                    # exits 2: rag-leaky leaves the UK
 ./bin/bonded check -f ./manifests            # exit 2 if any path leaves a boundary
 ./bin/bonded check -f ./manifests -o json
+./bin/bonded check -f ./manifests -f ./terraform   # with the Terraform for Snowflake
 ```
 
 Exit codes: 0 inside every boundary, 2 any path leaves one or can't be

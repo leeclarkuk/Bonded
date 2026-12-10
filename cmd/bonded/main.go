@@ -35,7 +35,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var files multi
-	fs.Var(&files, "f", "manifest file or directory (repeatable)")
+	fs.Var(&files, "f", "manifest or Terraform file, or a directory of them (repeatable)")
 	ns := fs.String("n", "default", "namespace for namespaced objects that have none")
 	out := fs.String("o", "text", "output format: text or json")
 	limit := fs.Int("max", 5, "findings shown per boundary in text output (0 for all)")

@@ -26,14 +26,16 @@ ENVOY_GATEWAY ?= v1.10.0
 CILIUM ?= v1.20.2
 CILIUM_CRDS := ciliumnetworkpolicies ciliumclusterwidenetworkpolicies
 ISTIO ?= 1.32.0
+# Terraform checked against the Snowflake provider's schema.
+TF_VALIDATE ?= testdata/snowflake/terraform/snowflake
 # Manifests checked against a real API server.
-VALIDATE ?= testdata/storage testdata/kafka testdata/telemetry testdata/models testdata/egress examples/demo
+VALIDATE ?= testdata/storage testdata/kafka testdata/telemetry testdata/models testdata/egress testdata/snowflake examples/demo
 # Applied for real first, so the dry run has its namespaces: namespace
 # files, then the rest of each directory's 00- files.
 NAMESPACES := $(wildcard $(addsuffix /00-namespaces.yaml,$(VALIDATE)) $(addsuffix /*/00-namespaces.yaml,$(VALIDATE)))
 SETUP := $(NAMESPACES) $(filter-out $(NAMESPACES),$(wildcard $(addsuffix /00-*.yaml,$(VALIDATE)) $(addsuffix /*/00-*.yaml,$(VALIDATE))))
 
-.PHONY: build test lint demo kind-up kind-validate kind-down
+.PHONY: build test lint demo kind-up kind-validate kind-down tf-validate
 
 build:
 	$(GO) build -o bin/bonded ./cmd/bonded
@@ -101,3 +103,10 @@ kind-validate: kind-up .cache/crds-$(PROVIDER_AWS) .cache/strimzi-$(STRIMZI) .ca
 
 kind-down:
 	kind delete cluster --name $(CLUSTER)
+
+# Checks the Terraform against the providers' schemas, so the attribute
+# names Bonded reads are real. Providers are cached under .cache.
+tf-validate:
+	for d in $(TF_VALIDATE); do \
+		TF_DATA_DIR=$(CURDIR)/.cache/terraform/$$(echo $$d | tr / _) terraform -chdir=$$d init -backend=false -input=false >/dev/null && \
+		TF_DATA_DIR=$(CURDIR)/.cache/terraform/$$(echo $$d | tr / _) terraform -chdir=$$d validate || exit 1; done

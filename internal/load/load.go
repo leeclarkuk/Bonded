@@ -19,6 +19,7 @@ import (
 	"github.com/leeclarkuk/Bonded/api/v1alpha1"
 	"github.com/leeclarkuk/Bonded/internal/flow"
 	"github.com/leeclarkuk/Bonded/internal/region"
+	"github.com/leeclarkuk/Bonded/internal/terraform"
 )
 
 // Object is any manifest that is not a DataBoundary.
@@ -48,7 +49,9 @@ type Input struct {
 	DefaultNamespace string
 	// Namespaces seen anywhere: Namespace objects, metadata, and scopes.
 	Namespaces map[string]bool
-	Warnings   []string
+	// Terraform is the Terraform configuration, one module per directory.
+	Terraform []*terraform.Module
+	Warnings  []string
 }
 
 // Files reads manifests from files and directories.
@@ -64,10 +67,18 @@ func Files(paths []string, defaultNamespace string) (*Input, error) {
 	if err != nil {
 		return nil, err
 	}
+	var tf []string
 	for _, f := range files {
+		if ext := filepath.Ext(f); ext == ".tf" || ext == ".tfvars" {
+			tf = append(tf, f)
+			continue
+		}
 		if err := in.addFile(f); err != nil {
 			return nil, err
 		}
+	}
+	if in.Terraform, err = terraform.Load(tf); err != nil {
+		return nil, err
 	}
 	for _, b := range in.Boundaries {
 		for _, ns := range b.Spec.Scope.Namespaces {
@@ -112,11 +123,19 @@ func expand(paths []string) ([]string, error) {
 			if err != nil {
 				return err
 			}
-			switch strings.ToLower(filepath.Ext(path)) {
-			case ".yaml", ".yml", ".json":
-				if !d.IsDir() {
-					out = append(out, path)
+			if d.IsDir() {
+				if d.Name() == ".terraform" {
+					return filepath.SkipDir // providers and modules Terraform downloaded
 				}
+				return nil
+			}
+			name := strings.ToLower(d.Name())
+			if strings.HasSuffix(name, ".tf.json") || strings.HasSuffix(name, ".tfvars.json") {
+				return nil // Terraform's JSON syntax isn't read
+			}
+			switch filepath.Ext(name) {
+			case ".yaml", ".yml", ".json", ".tf", ".tfvars":
+				out = append(out, path)
 			}
 			return nil
 		})

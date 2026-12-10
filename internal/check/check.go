@@ -73,7 +73,7 @@ type Stack struct {
 type Source func(s *Stack)
 
 // sources are run in order for every boundary.
-var sources = []Source{workloads, storage, kafka, telemetry, models}
+var sources = []Source{workloads, storage, kafka, telemetry, models, snowflake}
 
 // Run checks every DataBoundary in the input.
 func Run(in *load.Input) *Report {
@@ -285,7 +285,7 @@ func ID(o load.Object, ns string) string {
 // host) and returns its ID. The boundary's own endpoints come first, then
 // Kubernetes service names, then names that give their region away.
 func (s *Stack) Host(endpoint string) string {
-	h := region.HostOf(endpoint)
+	h := region.SnowflakeHost(region.HostOf(endpoint))
 	if h == "" {
 		id := "endpoint " + endpoint
 		s.Graph.Add(flow.Node{ID: id, Unresolved: "not a URL or host"})
@@ -310,7 +310,11 @@ func (s *Stack) Host(endpoint string) string {
 		s.Graph.Add(flow.Node{ID: h, Loc: l, Why: why})
 		return h
 	}
-	s.Graph.Add(flow.Node{ID: h, Unresolved: "no region in its name and no spec.endpoints entry"})
+	why := "no region in its name and no spec.endpoints entry"
+	if strings.HasSuffix(h, ".snowflakecomputing.com") {
+		why = "an org-account URL has no region: place it with spec.endpoints, or the snowflake_account resource that creates it"
+	}
+	s.Graph.Add(flow.Node{ID: h, Unresolved: why})
 	return h
 }
 
