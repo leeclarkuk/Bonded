@@ -35,7 +35,7 @@ VALIDATE ?= testdata/storage testdata/kafka testdata/telemetry testdata/models t
 NAMESPACES := $(wildcard $(addsuffix /00-namespaces.yaml,$(VALIDATE)) $(addsuffix /*/00-namespaces.yaml,$(VALIDATE)))
 SETUP := $(NAMESPACES) $(filter-out $(NAMESPACES),$(wildcard $(addsuffix /00-*.yaml,$(VALIDATE)) $(addsuffix /*/00-*.yaml,$(VALIDATE))))
 
-.PHONY: build test lint demo kind-up kind-validate kind-down tf-validate
+.PHONY: build test lint demo gif kind-up kind-validate kind-down tf-validate
 
 build:
 	$(GO) build -o bin/bonded ./cmd/bonded
@@ -49,6 +49,10 @@ lint:
 # Exits 2: rag-london stays in the UK, rag-leaky does not.
 demo: build
 	./bin/bonded check -f examples/demo
+
+# Redraws the README's GIF from a real run of the demo.
+gif: build
+	$(GO) -C hack/demo-gif run . -root ../.. -o ../../docs/demo.gif
 
 kind-up:
 	kind get clusters | grep -qx $(CLUSTER) || kind create cluster --name $(CLUSTER) --wait 120s

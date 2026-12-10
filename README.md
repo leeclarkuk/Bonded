@@ -5,6 +5,8 @@ follows every path a prompt, an embedding or a document can take out of the
 stack, from the manifests alone, and fails if any of them ends outside
 those regions.
 
+![bonded check on the demo: rag-leaky sends data to the US and Dublin three ways, rag-london keeps it in the UK](docs/demo.gif)
+
 ```
 $ bonded check -f examples/demo
 ✗ DataBoundary/rag-leaky/uk-only "prompts, embeddings and documents stay in the UK": 3 path(s) leave GB
@@ -33,8 +35,27 @@ miss, and they're the ones above. Bonded reads them from the same manifests
 the stack is deployed from, so the answer to "where does our data go?"
 comes from the config, not from a contract.
 
-Bonded is early. It follows storage, replication, Kafka, telemetry, model
-endpoints, egress policy and Snowflake today.
+## How it works
+
+1. Bonded reads every manifest under `-f`, and any Terraform beside them.
+2. It builds a graph. Nodes are places data rests or passes through:
+   workloads, topics, buckets, databases, collectors, gateways, Snowflake
+   accounts and hosts outside the cluster. Edges are flows, each labelled
+   with the data it carries: prompts, embeddings, documents or telemetry.
+3. It places every node: from the boundary's `spec.endpoints`, the cluster,
+   the region on a Crossplane resource or in Terraform, the region in an
+   AWS, Google Cloud or Snowflake host name, and a table of SaaS endpoints.
+   It never looks anything up on the network.
+4. It removes the flows an egress policy is known to block, and nothing
+   else.
+5. It walks from every workload in the boundary's scope, and reports each
+   place outside the boundary that data reaches, with the path, and each
+   place it can't place.
+
+A workload is assumed to hold every class of data, and a path is removed
+only on proof, so a result is an upper bound: Bonded can report a path a
+stack never uses. What it can't see in the manifests is listed under
+[What a result means](#what-a-result-means).
 
 ## The API
 
@@ -239,12 +260,6 @@ Terraform against the provider's schema, at v2.25.0.
   could send its data anywhere, whatever the manifests say it does. It is
   reported, and fails the check only with `requireEgressPolicy: true`.
 
-Bonded places a host from the boundary's endpoints first, then Kubernetes
-service names, then the region in an AWS or Google Cloud endpoint, then a
-table of SaaS endpoints. It never looks anything up on the network. A
-workload is assumed to hold every class of data, and each flow says what it
-carries, so a result is an upper bound.
-
 Some things are not followed yet. A bucket name that is built at runtime,
 rather than written in the manifests, is missed. Aurora clusters, global
 databases and snapshot copies are not read. MirrorMaker 2's topic patterns
@@ -254,15 +269,32 @@ followed even when its pattern matches no `KafkaTopic` in the manifests,
 because topics can be created without one. Crossplane composites are read
 only as the managed resources they render, so render them first.
 
-## Usage
+## Build
 
+```sh
+make build test lint
+make demo            # exits 2: rag-leaky leaves the UK, rag-london doesn't
+make kind-validate   # dry-runs the test manifests and the demo against real CRDs on kind
+make tf-validate     # checks the Snowflake Terraform against the provider's schema
+make gif             # redraws docs/demo.gif from a real run of the demo
 ```
-make build
-make demo                                    # exits 2: rag-leaky leaves the UK
-./bin/bonded check -f ./manifests            # exit 2 if any path leaves a boundary
-./bin/bonded check -f ./manifests -o json
-./bin/bonded check -f ./manifests -f ./terraform   # with the Terraform for Snowflake
+
+```sh
+bonded check -f ./manifests                     # exit 2 if any path leaves a boundary
+bonded check -f ./manifests -o json             # every finding, path and blocked flow
+bonded check -f ./manifests -f ./terraform      # with the Terraform for Snowflake
 ```
 
 Exit codes: 0 inside every boundary, 2 any path leaves one or can't be
 placed, 1 error.
+
+## Roadmap
+
+1. A controller, admission webhook and Argo CD health check, as
+   [Plimsoll](https://github.com/leeclarkuk/Plimsoll) has, so a sync that
+   would send data out of the boundary is refused.
+2. A GitHub Action for pull requests.
+3. Gravitee gateway config, alongside Envoy AI Gateway and LiteLLM.
+4. More of the Terraform: modules, S3 replication and RDS replicas
+   written in Terraform rather than Crossplane.
+5. AdminNetworkPolicy, so cluster-wide policy can remove a flow too.
