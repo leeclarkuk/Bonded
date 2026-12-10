@@ -1,0 +1,87 @@
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: AIGatewayRoute
+metadata: {name: llm, namespace: rag}
+spec:
+  parentRefs: [{name: ai-gateway, kind: Gateway, group: gateway.networking.k8s.io}]
+  rules:
+    - name: claude-london
+      matches: [{headers: [{type: Exact, name: x-ai-eg-model, value: "anthropic.claude-sonnet-4-5-20250929-v1:0"}]}]
+      backendRefs: [{name: bedrock-london}]
+    - name: claude-eu
+      matches: [{headers: [{type: Exact, name: x-ai-eg-model, value: "eu.anthropic.claude-sonnet-4-5-20250929-v1:0"}]}]
+      backendRefs: [{name: bedrock-london}]
+    - name: gpt
+      matches: [{headers: [{type: Exact, name: x-ai-eg-model, value: gpt-4o}]}]
+      backendRefs: [{name: openai}]
+    - name: local
+      matches: [{headers: [{type: Exact, name: x-ai-eg-model, value: llama-3.3-70b}]}]
+      backendRefs: [{name: vllm}]
+---
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: AIServiceBackend
+metadata: {name: bedrock-london, namespace: rag}
+spec:
+  schema: {name: AWSBedrock}
+  backendRef: {name: bedrock-london, kind: Backend, group: gateway.envoyproxy.io}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata: {name: bedrock-london, namespace: rag}
+spec:
+  endpoints: [{fqdn: {hostname: bedrock-runtime.eu-west-2.amazonaws.com, port: 443}}]
+---
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: AIServiceBackend
+metadata: {name: openai, namespace: rag}
+spec:
+  schema: {name: OpenAI}
+  backendRef: {name: openai, kind: Backend, group: gateway.envoyproxy.io}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata: {name: openai, namespace: rag}
+spec:
+  endpoints: [{fqdn: {hostname: api.openai.com, port: 443}}]
+---
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: AIServiceBackend
+metadata: {name: vllm, namespace: rag}
+spec:
+  schema: {name: OpenAI}
+  backendRef: {name: vllm, kind: Backend, group: gateway.envoyproxy.io}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata: {name: vllm, namespace: rag}
+spec:
+  endpoints: [{fqdn: {hostname: vllm.rag.svc.cluster.local, port: 8000}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: vllm, namespace: rag}
+spec:
+  selector: {app: vllm}
+  ports: [{port: 8000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: vllm, namespace: rag}
+spec:
+  selector: {matchLabels: {app: vllm}}
+  template:
+    metadata: {labels: {app: vllm}}
+    spec:
+      containers: [{name: vllm, image: vllm/vllm-openai:v0.11.0}]
+---
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: MCPRoute
+metadata: {name: tools, namespace: rag}
+spec:
+  parentRefs: [{name: ai-gateway, kind: Gateway, group: gateway.networking.k8s.io}]
+  backendRefs: [{name: crm-mcp, kind: Backend, group: gateway.envoyproxy.io}]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata: {name: crm-mcp, namespace: rag}
+spec:
+  endpoints: [{fqdn: {hostname: mcp.crm.example.com, port: 443}}]

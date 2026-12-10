@@ -5,6 +5,7 @@ import (
 
 	"github.com/leeclarkuk/Bonded/internal/flow"
 	"github.com/leeclarkuk/Bonded/internal/load"
+	"github.com/leeclarkuk/Bonded/internal/region"
 )
 
 // podLabels returns the labels on a workload's pods.
@@ -105,4 +106,34 @@ func (s *Stack) service(name, ns string) (string, bool) {
 		return id, true
 	}
 	return "", false
+}
+
+// endpoint places an endpoint a workload or gateway sends data to. An
+// in-cluster host must lead to a Service in the manifests: a workload
+// Bonded can't see could send the data anywhere, so one that doesn't is
+// Unresolved.
+func (s *Stack) endpoint(endpoint, ns string) string {
+	h := region.HostOf(endpoint)
+	if isLocal(h) {
+		id := "localhost in " + ns
+		s.Graph.Add(flow.Node{ID: id, Unresolved: "sends to localhost, a container in the same pod that isn't in the manifests"})
+		return id
+	}
+	for _, e := range s.Boundary.Spec.Endpoints {
+		if matches(strings.ToLower(e.Host), h) {
+			return s.Host(endpoint)
+		}
+	}
+	if h != "" && region.InCluster(h, func(n string) bool { return s.In.Namespaces[n] }) {
+		name, sns, ok := splitService(h, ns)
+		if ok {
+			if id, found := s.service(name, sns); found {
+				return id
+			}
+			id := "Service/" + sns + "/" + name
+			s.Graph.Add(flow.Node{ID: id, Unresolved: "data goes to a Service that isn't in the manifests, so where it goes next is unknown"})
+			return id
+		}
+	}
+	return s.Host(endpoint)
 }

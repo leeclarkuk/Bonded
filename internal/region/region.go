@@ -21,6 +21,9 @@ type Location struct {
 func (l Location) Known() bool { return l.Region != "" || l.Country != "" }
 
 func (l Location) String() string {
+	if l.Region == "" && l.Country == "GLOBAL" {
+		return "any region"
+	}
 	switch {
 	case l.Region != "" && l.Country != "":
 		return l.Region + " (" + l.Country + ")"

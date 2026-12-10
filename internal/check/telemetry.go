@@ -117,13 +117,7 @@ func telemetry(s *Stack) {
 		}
 		ns := s.NS(o)
 		from := ID(o, ns)
-		env := map[string]string{}
-		ps := podSpec(o)
-		for _, ctr := range append(list(ps, "containers"), list(ps, "initContainers")...) {
-			for _, e := range list(ctr, "env") {
-				env[str(e, "name")] = str(e, "value")
-			}
-		}
+		env, set := s.envOf(o)
 		names := make([]string, 0, len(env))
 		for n := range env {
 			names = append(names, n)
@@ -142,18 +136,18 @@ func telemetry(s *Stack) {
 			if isLocal(region.HostOf(env[n])) && ((sidecar != "" && sidecar != "false") || self[from]) {
 				continue
 			}
-			_ = s.Graph.Link(from, s.telemetryTarget(env[n], ns), d, "env "+n)
+			_ = s.Graph.Link(from, s.endpoint(env[n], ns), d, "env "+n)
 		}
 		for _, def := range sdkDefaults {
-			set := false
+			on := false
 			for _, t := range def.trigger {
-				set = set || (env[t] != "" && env[t] != "false")
+				on = on || (set[t] && env[t] != "false")
 			}
 			has := false
 			for _, e := range def.endpointVars {
-				has = has || env[e] != ""
+				has = has || set[e]
 			}
-			if set && !has {
+			if on && !has {
 				_ = s.Graph.Link(from, s.Host(def.host), content, "SDK default for "+strings.Join(def.trigger, " or "))
 			}
 		}
@@ -183,7 +177,7 @@ func telemetry(s *Stack) {
 						_ = s.Graph.Link(from, id, content, k)
 						continue
 					}
-					_ = s.Graph.Link(from, s.telemetryTarget(ins.endpoint, ins.ns), content, k)
+					_ = s.Graph.Link(from, s.endpoint(ins.endpoint, ins.ns), content, k)
 				}
 			}
 		}
@@ -222,35 +216,6 @@ func (s *Stack) mountedMaps(o load.Object) []load.Object {
 		}
 	}
 	return out
-}
-
-// telemetryTarget places a telemetry endpoint. An in-cluster host must
-// lead to a Service in the manifests: a collector Bonded can't see could
-// send data anywhere, so one that doesn't is Unresolved.
-func (s *Stack) telemetryTarget(endpoint, ns string) string {
-	h := region.HostOf(endpoint)
-	if isLocal(h) {
-		id := "localhost in " + ns
-		s.Graph.Add(flow.Node{ID: id, Unresolved: "sends to localhost, a container in the same pod that isn't in the manifests"})
-		return id
-	}
-	for _, e := range s.Boundary.Spec.Endpoints {
-		if matches(strings.ToLower(e.Host), h) {
-			return s.Host(endpoint)
-		}
-	}
-	if h != "" && region.InCluster(h, func(n string) bool { return s.In.Namespaces[n] }) {
-		name, sns, ok := splitService(h, ns)
-		if ok {
-			if id, found := s.service(name, sns); found {
-				return id
-			}
-			id := "Service/" + sns + "/" + name
-			s.Graph.Add(flow.Node{ID: id, Unresolved: "telemetry goes to a Service that isn't in the manifests, so where it goes next is unknown"})
-			return id
-		}
-	}
-	return s.Host(endpoint)
 }
 
 func isLocal(h string) bool {
@@ -365,7 +330,7 @@ func (s *Stack) exporterTargets(typ string, cfg map[string]any, ns string) []str
 	var out []string
 	seen := map[string]bool{}
 	add := func(endpoint string) {
-		if id := s.telemetryTarget(endpoint, ns); !seen[id] {
+		if id := s.endpoint(endpoint, ns); !seen[id] {
 			seen[id] = true
 			out = append(out, id)
 		}

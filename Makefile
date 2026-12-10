@@ -17,8 +17,13 @@ STRIMZI_CRDS := 040-Crd-kafka 041-Crd-kafkaconnect 043-Crd-kafkatopic 047-Crd-ka
 # OpenTelemetry operator release whose CRDs the telemetry manifests are checked against.
 OTEL_OPERATOR ?= v0.165.0
 OTEL_CRDS := opentelemetry.io_opentelemetrycollectors opentelemetry.io_instrumentations
+# Envoy AI Gateway release, and the Envoy Gateway release it builds on,
+# whose CRDs the model gateway manifests are checked against.
+AI_GATEWAY ?= v1.3.0
+AI_GATEWAY_CRDS := aigatewayroutes aiservicebackends backendsecuritypolicies mcproutes
+ENVOY_GATEWAY ?= v1.10.0
 # Manifests checked against a real API server.
-VALIDATE ?= testdata/storage testdata/kafka testdata/telemetry examples/demo
+VALIDATE ?= testdata/storage testdata/kafka testdata/telemetry testdata/models examples/demo
 # Applied for real first, so the dry run has its namespaces: namespace
 # files, then the rest of each directory's 00- files.
 NAMESPACES := $(wildcard $(addsuffix /00-namespaces.yaml,$(VALIDATE)) $(addsuffix /*/00-namespaces.yaml,$(VALIDATE)))
@@ -57,15 +62,23 @@ kind-up:
 	for c in $(OTEL_CRDS); do curl -fsSL -o $@/$$c.yaml \
 		https://raw.githubusercontent.com/open-telemetry/opentelemetry-operator/$(OTEL_OPERATOR)/config/crd/bases/$$c.yaml || exit 1; done
 
-# Loads Bonded's CRD and those of provider-aws, Strimzi and the OpenTelemetry
-# operator into a real API server, then server-side dry-runs the manifests.
+.cache/ai-gateway-$(AI_GATEWAY):
+	mkdir -p $@
+	for c in $(AI_GATEWAY_CRDS); do curl -fsSL -o $@/aigateway.envoyproxy.io_$$c.yaml \
+		https://raw.githubusercontent.com/envoyproxy/ai-gateway/$(AI_GATEWAY)/manifests/charts/ai-gateway-crds-helm/templates/aigateway.envoyproxy.io_$$c.yaml || exit 1; done
+	curl -fsSL -o $@/gateway.envoyproxy.io_backends.yaml \
+		https://raw.githubusercontent.com/envoyproxy/gateway/$(ENVOY_GATEWAY)/charts/gateway-helm/charts/crds/crds/generated/gateway.envoyproxy.io_backends.yaml
+
+# Loads Bonded's CRD and those of provider-aws, Strimzi, the OpenTelemetry
+# operator and Envoy AI Gateway into a real API server, then server-side dry-runs the manifests.
 # Unknown fields fail (strict validation), so this also checks the field
 # names Bonded reads.
-kind-validate: kind-up .cache/crds-$(PROVIDER_AWS) .cache/strimzi-$(STRIMZI) .cache/otel-operator-$(OTEL_OPERATOR)
+kind-validate: kind-up .cache/crds-$(PROVIDER_AWS) .cache/strimzi-$(STRIMZI) .cache/otel-operator-$(OTEL_OPERATOR) .cache/ai-gateway-$(AI_GATEWAY)
 	kubectl --context kind-$(CLUSTER) apply -f config/crd/
 	kubectl --context kind-$(CLUSTER) apply --server-side $(addprefix -f .cache/crds-$(PROVIDER_AWS)/,$(addsuffix .yaml,$(PROVIDER_CRDS)))
 	kubectl --context kind-$(CLUSTER) apply --server-side $(addprefix -f .cache/strimzi-$(STRIMZI)/,$(addsuffix .yaml,$(STRIMZI_CRDS)))
 	kubectl --context kind-$(CLUSTER) apply --server-side $(addprefix -f .cache/otel-operator-$(OTEL_OPERATOR)/,$(addsuffix .yaml,$(OTEL_CRDS)))
+	kubectl --context kind-$(CLUSTER) apply --server-side -f .cache/ai-gateway-$(AI_GATEWAY)/
 	kubectl --context kind-$(CLUSTER) wait --for condition=established crd --all --timeout=60s
 	kubectl --context kind-$(CLUSTER) apply $(addprefix -f ,$(SETUP))
 	kubectl --context kind-$(CLUSTER) apply --dry-run=server -R $(addprefix -f ,$(VALIDATE))

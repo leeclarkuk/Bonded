@@ -29,9 +29,9 @@ miss, and they're the ones above. Bonded reads them from the same manifests
 the stack is deployed from, so the answer to "where does our data go?"
 comes from the config, not from a contract.
 
-Bonded is early. It follows storage, replication, Kafka and telemetry
-today. Model endpoints, egress policy and Snowflake are being added one at
-a time.
+Bonded is early. It follows storage, replication, Kafka, telemetry and
+model endpoints today. Egress policy and Snowflake are being added one at a
+time.
 
 ## The API
 
@@ -131,14 +131,43 @@ exceptions:
     reason: redaction processor keeps only http.* attributes; reviewed 2026-12
 ```
 
+**Model endpoints.** A model call carries prompts, documents and
+embeddings. Bonded follows it from:
+
+- an Envoy AI Gateway `AIGatewayRoute`, rule by rule, through each
+  `AIServiceBackend` to its Envoy Gateway `Backend` (an `fqdn` or `ip`
+  endpoint) or to an in-cluster `InferencePool`, and an `MCPRoute` to its
+  backends;
+- a LiteLLM `model_list` in a ConfigMap a workload mounts, by provider:
+  Bedrock by `aws_region_name` or `aws_bedrock_runtime_endpoint`, Vertex AI
+  by `vertex_location`, anything else by `api_base` or the provider's
+  default host. `os.environ/` values are read from the workload's env;
+- OpenAI, Anthropic and Azure OpenAI SDKs called directly, by their base
+  URL variable, or the provider's default host when only the API key is
+  set.
+
+A Bedrock backend in London can still run a model somewhere else. A
+cross-region inference profile (`eu.`, `us.`, `apac.`, `global.` and the
+rest) sends the request to any region in its geography, so it is placed
+there, not in the backend's region. The model comes from the rule's
+`x-ai-eg-model` header match or the backend's `modelNameOverride`. A rule
+that lets the client name the model is Unresolved, because the client can
+name a profile. So is an application inference profile, whose ARN doesn't
+say which model or regions it uses.
+
+An `AIServiceBackend` has to point at a `Backend`, not a Service, so a
+self-hosted model is reached through a `Backend` whose `fqdn` is the
+Service's cluster name.
+
 Snowflake account URLs (`<account>.eu-west-2.aws.snowflakecomputing.com`)
 are placed by the region in them. An org-account URL has no region, so it
 is Unresolved until `spec.endpoints` places it.
 
 `make kind-validate` dry-runs the test manifests and the demo against the
-CRDs of provider-aws v2.10.0, Strimzi 1.3.1 and the OpenTelemetry operator
-v0.165.0 on a kind cluster, with strict field validation, so the field
-names Bonded reads are real.
+CRDs of provider-aws v2.10.0, Strimzi 1.3.1, the OpenTelemetry operator
+v0.165.0, Envoy AI Gateway v1.3.0 and Envoy Gateway v1.10.0 on a kind
+cluster, with strict field validation, so the field names Bonded reads are
+real.
 
 ## What a result means
 

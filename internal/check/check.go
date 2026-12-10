@@ -50,6 +50,7 @@ type Stack struct {
 
 	buckets, dbs *index            // set by storage, read by later sources
 	kafka        *kafkaIndex       // set by kafka
+	extra        []start           // starting points other than workloads, such as gateway routes
 	aliases      map[string]string // namespace/name of a Service the manifests don't hold: the node behind it
 }
 
@@ -58,7 +59,7 @@ type Stack struct {
 type Source func(s *Stack)
 
 // sources are run in order for every boundary.
-var sources = []Source{workloads, storage, kafka, telemetry}
+var sources = []Source{workloads, storage, kafka, telemetry, models}
 
 // Run checks every DataBoundary in the input.
 func Run(in *load.Input) *Report {
@@ -194,7 +195,11 @@ func plural(d flow.Data) string {
 	return strings.Join(out, ", ")
 }
 
-// starts are the workloads in scope.
+// start is a starting point that isn't a workload, and its namespace.
+type start struct{ id, ns string }
+
+// starts are the workloads in scope, and the other starting points the
+// sources found there.
 func (s *Stack) starts() []string {
 	scope := map[string]bool{}
 	for _, ns := range s.Boundary.Spec.Scope.Namespaces {
@@ -204,6 +209,11 @@ func (s *Stack) starts() []string {
 	for _, o := range s.In.Objects {
 		if isWorkload(o) && scope[s.NS(o)] {
 			out = append(out, ID(o, s.NS(o)))
+		}
+	}
+	for _, x := range s.extra {
+		if scope[x.ns] {
+			out = append(out, x.id)
 		}
 	}
 	sort.Strings(out)

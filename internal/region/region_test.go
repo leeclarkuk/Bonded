@@ -113,3 +113,31 @@ func TestHost(t *testing.T) {
 		}
 	}
 }
+
+func TestBedrockModel(t *testing.T) {
+	for _, c := range []struct {
+		id         string
+		loc        Location
+		profile    bool
+		unresolved bool
+	}{
+		{"anthropic.claude-sonnet-4-5-20250929-v1:0", Location{}, false, false},
+		{"amazon.titan-embed-text-v2:0", Location{}, false, false},
+		{"cohere.embed-english-v3", Location{}, false, false},
+		{"eu.anthropic.claude-sonnet-4-5-20250929-v1:0", Location{Country: "EU"}, true, false},
+		{"us-gov.anthropic.claude-3-5-sonnet-20240620-v1:0", Location{Country: "US"}, true, false},
+		{"global.anthropic.claude-sonnet-4-5-20250929-v1:0", Location{Country: "GLOBAL"}, true, false},
+		{"xx.anthropic.claude-sonnet-4-5-20250929-v1:0", Location{}, true, true},
+		{"arn:aws:bedrock:eu-west-2::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0", Location{}, false, false},
+		{"arn:aws:bedrock:ap-southeast-2:111122223333:inference-profile/apac.anthropic.claude-sonnet-4-5-20250929-v1:0", Location{Country: "APAC"}, true, false},
+		{"arn:aws:bedrock:eu-west-2:111122223333:application-inference-profile/abc123", Location{}, true, true},
+	} {
+		loc, profile, why := BedrockModel(c.id)
+		if loc != c.loc || profile != c.profile || (why != "") != c.unresolved {
+			t.Errorf("BedrockModel(%q) = %v, %v, %q", c.id, loc, profile, why)
+		}
+	}
+	if s := (Location{Country: "GLOBAL"}).String(); s != "any region" {
+		t.Errorf("global location prints as %q", s)
+	}
+}

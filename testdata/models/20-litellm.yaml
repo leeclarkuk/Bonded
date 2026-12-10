@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: litellm-config, namespace: rag}
+data:
+  config.yaml: |
+    model_list:
+      - model_name: claude-uk
+        litellm_params:
+          model: bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0
+          aws_region_name: eu-west-2
+      - model_name: claude-global
+        litellm_params:
+          model: bedrock/global.anthropic.claude-sonnet-4-5-20250929-v1:0
+          aws_region_name: eu-west-2
+      - model_name: gemini-london
+        litellm_params:
+          model: vertex_ai/gemini-2.5-pro
+          vertex_project: acme-rag
+          vertex_location: europe-west2
+      - model_name: gpt-uk
+        litellm_params:
+          model: azure/gpt-4o
+          api_base: os.environ/AZURE_API_BASE
+          api_key: os.environ/AZURE_API_KEY
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: litellm-env, namespace: rag}
+data:
+  AZURE_API_BASE: https://acme-uks.openai.azure.com
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: litellm, namespace: rag}
+spec:
+  selector: {matchLabels: {app: litellm}}
+  template:
+    metadata: {labels: {app: litellm}}
+    spec:
+      containers:
+        - name: litellm
+          image: ghcr.io/berriai/litellm:main-stable
+          args: ["--config", "/app/config.yaml"]
+          envFrom: [{configMapRef: {name: litellm-env}}]
+          env: [{name: AZURE_API_KEY, valueFrom: {secretKeyRef: {name: azure-openai, key: api-key}}}]
+          volumeMounts: [{name: config, mountPath: /app/config.yaml, subPath: config.yaml}]
+      volumes:
+        - {name: config, configMap: {name: litellm-config}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: summariser, namespace: rag}
+spec:
+  selector: {matchLabels: {app: summariser}}
+  template:
+    metadata: {labels: {app: summariser}}
+    spec:
+      containers:
+        - name: summariser
+          image: ghcr.io/example/summariser:0.3.0
+          env: [{name: OPENAI_API_KEY, valueFrom: {secretKeyRef: {name: openai, key: api-key}}}]
