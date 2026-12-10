@@ -49,11 +49,12 @@ type Stack struct {
 	Warnings []string
 }
 
-// Source reads one kind of manifest into a stack's graph.
+// Source reads one kind of manifest into a stack's graph. Sources run in
+// manifest order, so a report is the same on every run.
 type Source func(s *Stack)
 
 // sources are run in order for every boundary.
-var sources = []Source{workloads}
+var sources = []Source{workloads, storage}
 
 // Run checks every DataBoundary in the input.
 func Run(in *load.Input) *Report {
@@ -176,6 +177,9 @@ func matches(to, id string) bool {
 }
 
 func plural(d flow.Data) string {
+	if d == flow.All {
+		return "all data"
+	}
 	var out []string
 	for _, n := range d.Names() {
 		if n != v1alpha1.DataTelemetry {

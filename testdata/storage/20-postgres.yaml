@@ -1,0 +1,66 @@
+apiVersion: rds.aws.upbound.io/v1beta3
+kind: Instance
+metadata: {name: rag-pg}
+spec:
+  forProvider:
+    region: eu-west-2
+    identifier: rag-pg
+    engine: postgres
+    instanceClass: db.t4g.medium
+  writeConnectionSecretToRef: {name: pg-conn, namespace: rag}
+---
+apiVersion: rds.aws.upbound.io/v1beta3
+kind: Instance
+metadata: {name: rag-pg-replica}
+spec:
+  forProvider:
+    region: eu-west-1
+    identifier: rag-pg-replica
+    instanceClass: db.t4g.medium
+    replicateSourceDb: arn:aws:rds:eu-west-2:111122223333:db:rag-pg
+---
+apiVersion: rds.aws.upbound.io/v1beta1
+kind: DBInstanceAutomatedBackupsReplication
+metadata: {name: rag-pg-backups}
+spec:
+  forProvider:
+    region: us-east-2
+    sourceDbInstanceArnRef: {name: rag-pg}
+---
+apiVersion: s3.aws.m.upbound.io/v1beta1
+kind: Bucket
+metadata:
+  name: cache
+  namespace: rag
+  annotations: {crossplane.io/external-name: acme-rag-cache}
+spec:
+  forProvider: {region: eu-west-2}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: chat, namespace: rag}
+spec:
+  selector: {matchLabels: {app: chat}}
+  template:
+    metadata: {labels: {app: chat}}
+    spec:
+      containers:
+        - name: chat
+          image: example/chat:1.0
+          env: [{name: CACHE_BUCKET, value: acme-rag-cache}]
+          envFrom: [{secretRef: {name: pg-conn}}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: ingest, namespace: rag}
+spec:
+  schedule: "0 * * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: ingest
+              image: example/ingest:1.0
+              args: ["--source=s3://partner-drop/incoming"]

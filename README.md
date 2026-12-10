@@ -12,10 +12,9 @@ cluster. Bonded reads those from the same manifests the stack is deployed
 from, so the answer to "where does our data go?" comes from the config, not
 from a contract.
 
-Bonded is early. This version has the API, the region model, the graph and
-the check. The paths it follows (storage and replication, Kafka mirrors,
-telemetry exporters, model endpoints, egress policy and Snowflake) are
-being added one at a time.
+Bonded is early. It follows storage and replication today. Kafka mirrors,
+telemetry exporters, model endpoints, egress policy and Snowflake are being
+added one at a time.
 
 ## The API
 
@@ -40,6 +39,33 @@ manifests don't say where the cluster is, so the boundary does.
 
 The CRD is in [config/crd](config/crd).
 
+## What Bonded follows
+
+**From a workload to storage.** A workload reaches a bucket when its
+configuration names it: an env value, a command-line argument, or any value
+in a ConfigMap or Secret it reads (through env, envFrom or a volume). An
+`s3://` URI or S3 ARN for a bucket that isn't in the manifests is
+Unresolved. A workload reaches an RDS instance when it reads the instance's
+connection secret (`writeConnectionSecretToRef`), which is where Crossplane
+writes the endpoint and password.
+
+**From storage onwards**, read from Crossplane's provider-aws resources,
+cluster-scoped (`s3.aws.upbound.io`, `rds.aws.upbound.io`) and namespaced
+(`s3.aws.m.upbound.io`, `rds.aws.m.upbound.io`):
+
+- each enabled rule of a `BucketReplicationConfiguration`, to its
+  destination bucket;
+- an `Instance`'s read replicas (`replicateSourceDb`);
+- a `DBInstanceAutomatedBackupsReplication`, which copies an instance's
+  backups to another region.
+
+Each is placed at its `spec.forProvider.region`. A bucket or instance with
+no region is Unresolved.
+
+`make kind-validate` dry-runs the test manifests against provider-aws
+v2.10.0's CRDs on a kind cluster, with strict field validation, so the
+field names Bonded reads are real.
+
 ## What a result means
 
 - **Egress**: data reaches somewhere outside the boundary. The report gives
@@ -55,6 +81,11 @@ service names, then the region in an AWS or Google Cloud endpoint, then a
 table of SaaS endpoints. It never looks anything up on the network. A
 workload is assumed to hold every class of data, and each flow says what it
 carries, so a result is an upper bound.
+
+Some things are not followed yet. A bucket name that is built at runtime,
+rather than written in the manifests, is missed. Aurora clusters, global
+databases and snapshot copies are not read. Crossplane composites are read
+only as the managed resources they render, so render them first.
 
 ## Usage
 
