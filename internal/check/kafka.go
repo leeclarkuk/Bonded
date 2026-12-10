@@ -68,7 +68,7 @@ func kafka(s *Stack) {
 			for _, t := range token.FindAllString(strings.ToLower(st.text), -1) {
 				if to, ok := s.kafkaHost(k, t, s.NS(o)); ok && !linked[to] {
 					linked[to] = true
-					_ = s.Graph.Link(from, to, flow.All, st.where)
+					_ = s.Graph.Connect(from, to, flow.All, st.where)
 				}
 			}
 		}

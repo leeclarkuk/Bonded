@@ -77,18 +77,36 @@ func text(w, ew io.Writer, rep *check.Report, limit int) {
 		return
 	}
 	for _, b := range rep.Boundaries {
-		var failing, excepted []v1alpha1.Finding
+		var failing, excepted, open []v1alpha1.Finding
 		for _, f := range b.Findings {
-			if f.Kind == v1alpha1.FindingExcepted {
-				excepted = append(excepted, f)
-			} else {
+			switch {
+			case check.Fails(b, f):
 				failing = append(failing, f)
+			case f.Kind == v1alpha1.FindingExcepted:
+				excepted = append(excepted, f)
+			default:
+				open = append(open, f)
 			}
+		}
+		count := func(kind string) int {
+			n := 0
+			for _, f := range failing {
+				if f.Kind == kind {
+					n++
+				}
+			}
+			return n
 		}
 		if b.Inside {
 			fmt.Fprintf(w, "✓ %s keeps its data in %s (%d workload(s) followed", b.Boundary, b.Regions, b.Workloads)
 			if len(excepted) > 0 {
 				fmt.Fprintf(w, ", %d exception(s)", len(excepted))
+			}
+			if len(b.Blocked) > 0 {
+				fmt.Fprintf(w, ", %d flow(s) blocked by egress policy", len(b.Blocked))
+			}
+			if len(open) > 0 {
+				fmt.Fprintf(w, ", %d with open egress", len(open))
 			}
 			fmt.Fprintln(w, ")")
 		} else {
@@ -96,29 +114,30 @@ func text(w, ew io.Writer, rep *check.Report, limit int) {
 			if b.Description != "" {
 				fmt.Fprintf(w, " %q", b.Description)
 			}
-			egress := 0
-			for _, f := range failing {
-				if f.Kind == v1alpha1.FindingEgress {
-					egress++
-				}
-			}
 			var parts []string
-			if egress > 0 {
-				parts = append(parts, fmt.Sprintf("%d path(s) leave %s", egress, b.Regions))
+			if n := count(v1alpha1.FindingEgress); n > 0 {
+				parts = append(parts, fmt.Sprintf("%d path(s) leave %s", n, b.Regions))
 			}
-			if n := len(failing) - egress; n > 0 {
+			if n := count(v1alpha1.FindingUnresolved); n > 0 {
 				parts = append(parts, fmt.Sprintf("%d can't be placed", n))
+			}
+			if n := count(v1alpha1.FindingOpenEgress); n > 0 {
+				parts = append(parts, fmt.Sprintf("%d workload(s) have open egress", n))
 			}
 			fmt.Fprintf(w, ": %s\n", strings.Join(parts, ", "))
 		}
-		for i, f := range append(failing, excepted...) {
+		all := append(append(failing, excepted...), open...)
+		for i, f := range all {
 			if limit > 0 && i == limit {
-				fmt.Fprintf(w, "    … and %d more (use --max 0 or -o json)\n", len(failing)+len(excepted)-limit)
+				fmt.Fprintf(w, "    … and %d more (use --max 0 or -o json)\n", len(all)-limit)
 				break
 			}
 			fmt.Fprintf(w, "  %-10s %s\n", f.Kind, f.Summary)
 			if f.Reason != "" {
 				fmt.Fprintf(w, "             accepted: %s\n", f.Reason)
+			}
+			if f.Kind == v1alpha1.FindingOpenEgress {
+				continue
 			}
 			word := "via"
 			if f.Kind == v1alpha1.FindingUnresolved {

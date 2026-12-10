@@ -248,7 +248,7 @@ func (s *Stack) liteLLM() {
 				for _, m := range list(cfg, "model_list") {
 					p, _ := m["litellm_params"].(map[string]any)
 					via := "LiteLLM model " + str(m, "model_name")
-					_ = s.Graph.Link(from, s.liteLLMTarget(p, env, ns), flow.All, via)
+					_ = s.Graph.Connect(from, s.liteLLMTarget(p, env, ns), flow.All, via)
 				}
 			}
 		}
@@ -342,12 +342,12 @@ func (s *Stack) providerSDKs() {
 			linked := false
 			for _, b := range p.base {
 				if values[b] != "" {
-					_ = s.Graph.Link(from, s.endpoint(values[b], ns), flow.All, "env "+b)
+					_ = s.Graph.Connect(from, s.endpoint(values[b], ns), flow.All, "env "+b)
 					linked = true
 				} else if set[b] {
 					id := "env " + b + " in " + from
 					s.Graph.Add(flow.Node{ID: id, Unresolved: "set from a Secret or ConfigMap, so the endpoint isn't in the manifests"})
-					_ = s.Graph.Link(from, id, flow.All, "env "+b)
+					_ = s.Graph.Connect(from, id, flow.All, "env "+b)
 					linked = true
 				}
 			}
@@ -362,7 +362,7 @@ func (s *Stack) providerSDKs() {
 			}
 			sort.Strings(keys)
 			if len(keys) > 0 {
-				_ = s.Graph.Link(from, s.Host(p.host), flow.All, "SDK default for "+strings.Join(keys, ", "))
+				_ = s.Graph.Connect(from, s.Host(p.host), flow.All, "SDK default for "+strings.Join(keys, ", "))
 			}
 		}
 	}

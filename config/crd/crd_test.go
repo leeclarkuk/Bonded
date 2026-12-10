@@ -37,7 +37,7 @@ func TestCRD(t *testing.T) {
 		t.Fatal("want one version, " + v1alpha1.Version)
 	}
 	spec := dig(versions[0], "schema", "openAPIV3Schema", "properties", "spec", "properties")
-	for _, f := range []string{"description", "regions", "cluster", "scope", "endpoints", "exceptions"} {
+	for _, f := range []string{"description", "regions", "cluster", "scope", "endpoints", "exceptions", "requireEgressPolicy"} {
 		if dig(spec, f, "type") == nil {
 			t.Errorf("spec.%s has no schema", f)
 		}

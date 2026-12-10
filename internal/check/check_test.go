@@ -45,7 +45,7 @@ func runOn(t *testing.T, paths ...string) *Report {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Run(in)
+	return pathsOnly(Run(in))
 }
 
 func TestStack(t *testing.T) {
@@ -116,7 +116,7 @@ func TestEmptyScopeFailsClosed(t *testing.T) {
 			Scope: v1alpha1.Scope{Namespaces: []string{"empty"}},
 		},
 	}}
-	rep := Run(in)
+	rep := pathsOnly(Run(in))
 	if !rep.Failed() || rep.Boundaries[0].Findings[0].Kind != v1alpha1.FindingUnresolved {
 		t.Fatalf("an empty scope should fail closed: %+v", rep)
 	}
@@ -129,7 +129,7 @@ func TestClusterOutside(t *testing.T) {
 		t.Fatal(err)
 	}
 	in.Boundaries[0].Spec.Cluster.Region = "aws/us-east-1"
-	rep := Run(in)
+	rep := pathsOnly(Run(in))
 	if !rep.Failed() || len(rep.Boundaries[0].Findings) != 3 {
 		t.Fatalf("want each of the 3 workloads reported, got %+v", rep.Boundaries[0].Findings)
 	}
@@ -138,4 +138,19 @@ func TestClusterOutside(t *testing.T) {
 			t.Errorf("finding = %+v", f)
 		}
 	}
+}
+
+// pathsOnly drops OpenEgress findings, so tests about paths needn't add an
+// egress policy to every fixture. The egress tests keep them.
+func pathsOnly(r *Report) *Report {
+	for i, b := range r.Boundaries {
+		var keep []v1alpha1.Finding
+		for _, f := range b.Findings {
+			if f.Kind != v1alpha1.FindingOpenEgress {
+				keep = append(keep, f)
+			}
+		}
+		r.Boundaries[i].Findings = keep
+	}
+	return r
 }

@@ -1,0 +1,63 @@
+# Each workload sends data out of the UK. Its egress policy decides
+# whether it can.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: chat, namespace: guarded}
+spec:
+  selector: {matchLabels: {app: chat}}
+  template:
+    metadata: {labels: {app: chat}}
+    spec:
+      containers:
+        - name: chat
+          image: ghcr.io/example/chat:1.0.0
+          env: [{name: OPENAI_API_KEY, valueFrom: {secretKeyRef: {name: openai, key: key}}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: summariser, namespace: guarded}
+spec:
+  selector: {matchLabels: {app: summariser}}
+  template:
+    metadata: {labels: {app: summariser}}
+    spec:
+      containers:
+        - name: summariser
+          image: ghcr.io/example/summariser:1.0.0
+          env: [{name: OPENAI_API_KEY, valueFrom: {secretKeyRef: {name: openai, key: key}}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: indexer, namespace: guarded}
+spec:
+  selector: {matchLabels: {app: indexer}}
+  template:
+    metadata: {labels: {app: indexer}}
+    spec:
+      containers:
+        - name: indexer
+          image: ghcr.io/example/indexer:1.0.0
+          env: [{name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "https://api.honeycomb.io"}]
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: eval, namespace: guarded}
+spec:
+  template:
+    metadata: {labels: {app: eval, tier: batch}}
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: eval
+          image: ghcr.io/example/eval:1.0.0
+          env: [{name: ANTHROPIC_API_KEY, valueFrom: {secretKeyRef: {name: anthropic, key: key}}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: reporter, namespace: guarded}
+spec:
+  selector: {matchLabels: {app: reporter}}
+  template:
+    metadata: {labels: {app: reporter}}
+    spec:
+      containers: [{name: reporter, image: ghcr.io/example/reporter:1.0.0}]

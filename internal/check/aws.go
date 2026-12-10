@@ -205,7 +205,7 @@ func storage(s *Stack) {
 		link := func(to, via string) {
 			if !linked[to] {
 				linked[to] = true
-				_ = s.Graph.Link(from, to, flow.All, via)
+				_ = s.Graph.Connect(from, to, flow.All, via)
 			}
 		}
 		for _, st := range c.settings {

@@ -91,3 +91,6 @@ spec:
                       reason:
                         type: string
                         minLength: 1
+                requireEgressPolicy:
+                  type: boolean
+                  description: Fail when a workload in scope has no egress policy that limits where it can send data.

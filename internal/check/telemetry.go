@@ -136,7 +136,7 @@ func telemetry(s *Stack) {
 			if isLocal(region.HostOf(env[n])) && ((sidecar != "" && sidecar != "false") || self[from]) {
 				continue
 			}
-			_ = s.Graph.Link(from, s.endpoint(env[n], ns), d, "env "+n)
+			_ = s.Graph.Connect(from, s.endpoint(env[n], ns), d, "env "+n)
 		}
 		for _, def := range sdkDefaults {
 			on := false
@@ -148,7 +148,7 @@ func telemetry(s *Stack) {
 				has = has || set[e]
 			}
 			if on && !has {
-				_ = s.Graph.Link(from, s.Host(def.host), content, "SDK default for "+strings.Join(def.trigger, " or "))
+				_ = s.Graph.Connect(from, s.Host(def.host), content, "SDK default for "+strings.Join(def.trigger, " or "))
 			}
 		}
 		if v := sidecar; v != "" && v != "false" {
@@ -174,10 +174,10 @@ func telemetry(s *Stack) {
 					if ins.endpoint == "" {
 						id := "Instrumentation/" + key + " endpoint"
 						s.Graph.Add(flow.Node{ID: id, Unresolved: "no exporter endpoint, so the SDK's default is used"})
-						_ = s.Graph.Link(from, id, content, k)
+						_ = s.Graph.Connect(from, id, content, k)
 						continue
 					}
-					_ = s.Graph.Link(from, s.endpoint(ins.endpoint, ins.ns), content, k)
+					_ = s.Graph.Connect(from, s.endpoint(ins.endpoint, ins.ns), content, k)
 				}
 			}
 		}
@@ -269,7 +269,7 @@ func (s *Stack) collector(id, ns string, cfg map[string]any) {
 				targets = []string{tid}
 			}
 			for _, t := range targets {
-				_ = s.Graph.Link(id, t, data, via)
+				_ = s.Graph.Connect(id, t, data, via)
 			}
 		}
 	}

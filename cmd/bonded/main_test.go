@@ -15,7 +15,11 @@ func TestRun(t *testing.T) {
 	if code := run([]string{"check", "-f", "../../testdata/stack"}, &out, &errb); code != 0 {
 		t.Fatalf("exit %d\n%s%s", code, out.String(), errb.String())
 	}
-	if want := "✓ DataBoundary/rag/uk-only keeps its data in GB (3 workload(s) followed)\n"; out.String() != want {
+	want := "✓ DataBoundary/rag/uk-only keeps its data in GB (3 workload(s) followed, 3 with open egress)\n" +
+		"  OpenEgress CronJob/rag/ingest has no egress policy that limits where it sends data\n" +
+		"  OpenEgress Deployment/rag/chat has no egress policy that limits where it sends data\n" +
+		"  OpenEgress StatefulSet/rag/qdrant has no egress policy that limits where it sends data\n"
+	if out.String() != want {
 		t.Errorf("got %q\nwant %q", out.String(), want)
 	}
 }

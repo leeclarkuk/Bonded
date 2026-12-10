@@ -1,0 +1,56 @@
+# chat reaches pods in its namespace and cluster DNS only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: chat-egress, namespace: guarded}
+spec:
+  podSelector: {matchLabels: {app: chat}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {}}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}]
+---
+# summariser may call OpenAI, which is outside the UK.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: summariser-egress, namespace: guarded}
+spec:
+  endpointSelector: {matchLabels: {app: summariser}}
+  egress:
+    - toEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+          rules: {dns: [{matchPattern: "*"}]}
+    - toFQDNs: [{matchName: api.openai.com}]
+      toPorts: [{ports: [{port: "443", protocol: TCP}]}]
+---
+# Batch pods never reach the internet.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata: {name: batch-no-world}
+spec:
+  endpointSelector: {matchLabels: {tier: batch}}
+  egressDeny:
+    - toEntities: [world]
+---
+# indexer's sidecar reaches only hosts in the mesh registry.
+apiVersion: networking.istio.io/v1
+kind: Sidecar
+metadata: {name: indexer, namespace: guarded}
+spec:
+  workloadSelector:
+    labels: {app: indexer}
+  outboundTrafficPolicy: {mode: REGISTRY_ONLY}
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata: {name: anthropic, namespace: guarded}
+spec:
+  hosts: [api.anthropic.com]
+  exportTo: ["."]
+  location: MESH_EXTERNAL
+  resolution: DNS
+  ports: [{number: 443, name: https, protocol: TLS}]

@@ -86,6 +86,10 @@ type Edge struct {
 	To   string
 	Data Data
 	Via  string // how: "replication", "exporter otlphttp/apm"
+	// Net marks a connection the source node opens over the network, which
+	// an egress policy on the source's pods can block. Replication between
+	// buckets, or a collector reading pod logs from the node, is not one.
+	Net bool
 }
 
 // Graph holds the nodes and flows of one stack.
@@ -123,6 +127,52 @@ func (g *Graph) Link(from, to string, d Data, via string) error {
 	}
 	g.out[from] = append(g.out[from], Edge{To: to, Data: d, Via: via})
 	return nil
+}
+
+// Connect adds a flow that is a network connection from the source.
+func (g *Graph) Connect(from, to string, d Data, via string) error {
+	if err := g.Link(from, to, d, via); err != nil {
+		return err
+	}
+	es := g.out[from]
+	es[len(es)-1].Net = true
+	return nil
+}
+
+// Out returns the flows out of a node.
+func (g *Graph) Out(id string) []Edge { return g.out[id] }
+
+// Dropped is a flow Prune removed.
+type Dropped struct {
+	From string
+	Edge Edge
+	By   []string
+}
+
+// Prune removes every network flow that block says is blocked, and
+// returns them in a fixed order. block returns what blocks the flow, or
+// nothing if it isn't blocked.
+func (g *Graph) Prune(block func(from string, e Edge) []string) []Dropped {
+	froms := make([]string, 0, len(g.out))
+	for f := range g.out {
+		froms = append(froms, f)
+	}
+	sort.Strings(froms)
+	var out []Dropped
+	for _, f := range froms {
+		kept := g.out[f][:0]
+		for _, e := range g.out[f] {
+			if e.Net {
+				if by := block(f, e); len(by) > 0 {
+					out = append(out, Dropped{From: f, Edge: e, By: by})
+					continue
+				}
+			}
+			kept = append(kept, e)
+		}
+		g.out[f] = kept
+	}
+	return out
 }
 
 // Exit is a node outside the boundary, or one Bonded can't place, that

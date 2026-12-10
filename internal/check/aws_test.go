@@ -73,7 +73,7 @@ spec:
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Run(in)
+	return pathsOnly(Run(in))
 }
 
 func tos(r *Report) []string {

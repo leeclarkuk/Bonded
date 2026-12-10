@@ -66,7 +66,7 @@ spec:
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Run(in)
+	return pathsOnly(Run(in))
 }
 
 func TestMirrorTargets(t *testing.T) {

@@ -1,0 +1,26 @@
+# Pods in the stack reach each other, cluster DNS and the VPC, where S3
+# and MSK are reached through endpoints and peering. Nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-egress, namespace: rag-london}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {}}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{ipBlock: {cidr: 10.0.0.0/8}}]
+---
+# The collector exports over HTTPS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: collector-egress, namespace: rag-london}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/component: opentelemetry-collector}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
+      ports: [{protocol: TCP, port: 443}]

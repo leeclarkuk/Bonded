@@ -21,6 +21,19 @@ type Result struct {
 	Inside      bool               `json:"inside"`
 	Workloads   int                `json:"workloads"`
 	Findings    []v1alpha1.Finding `json:"findings,omitempty"`
+	// Blocked are flows the manifests set up that an egress policy
+	// blocks, so they weren't followed.
+	Blocked []Blocked `json:"blocked,omitempty"`
+	// RequireEgressPolicy is the boundary's: whether open egress fails.
+	RequireEgressPolicy bool `json:"requireEgressPolicy,omitempty"`
+}
+
+// Blocked is a flow an egress policy blocks.
+type Blocked struct {
+	From string   `json:"from"`
+	To   string   `json:"to"`
+	Via  string   `json:"via,omitempty"`
+	By   []string `json:"by"`
 }
 
 // Report is the verdict for every DataBoundary in the input.
@@ -52,6 +65,7 @@ type Stack struct {
 	kafka        *kafkaIndex       // set by kafka
 	extra        []start           // starting points other than workloads, such as gateway routes
 	aliases      map[string]string // namespace/name of a Service the manifests don't hold: the node behind it
+	hosts        map[string]bool   // nodes that are hosts outside the cluster
 }
 
 // Source reads one kind of manifest into a stack's graph. Sources run in
@@ -77,16 +91,33 @@ func boundary(in *load.Input, b v1alpha1.DataBoundary) (Result, []string) {
 	allowed, _ := region.NewBoundary(b.Spec.Regions)
 	cluster, _ := region.Parse(b.Spec.Cluster.Region)
 
-	s := &Stack{In: in, Graph: flow.New(), Boundary: b, Cluster: cluster, aliases: map[string]string{}}
+	s := &Stack{In: in, Graph: flow.New(), Boundary: b, Cluster: cluster, aliases: map[string]string{}, hosts: map[string]bool{}}
 	for _, src := range sources {
 		src(s)
 	}
+	eg := s.readEgress()
+	dropped := s.egressPolicy(eg)
 	starts := s.starts()
 	res := Result{
-		Boundary:    "DataBoundary/" + load.Key(b.Metadata),
-		Description: b.Spec.Description,
-		Regions:     allowed.String(),
-		Workloads:   len(starts),
+		Boundary:            "DataBoundary/" + load.Key(b.Metadata),
+		Description:         b.Spec.Description,
+		Regions:             allowed.String(),
+		Workloads:           len(starts),
+		RequireEgressPolicy: b.Spec.RequireEgressPolicy,
+	}
+	for _, d := range dropped {
+		res.Blocked = append(res.Blocked, Blocked{From: d.From, To: d.Edge.To, Via: d.Edge.Via, By: d.By})
+	}
+	for _, id := range starts {
+		if p, ok := eg.podOf(id); ok && p.template && eg.open(p) {
+			res.Findings = append(res.Findings, v1alpha1.Finding{
+				Kind:    v1alpha1.FindingOpenEgress,
+				Data:    flow.All.Names(),
+				To:      id,
+				Summary: id + " has no egress policy that limits where it sends data",
+				Path:    []string{id},
+			})
+		}
 	}
 	if len(starts) == 0 {
 		res.Findings = append(res.Findings, v1alpha1.Finding{
@@ -109,7 +140,7 @@ func boundary(in *load.Input, b v1alpha1.DataBoundary) (Result, []string) {
 	})
 	res.Inside = true
 	for _, f := range res.Findings {
-		if f.Kind != v1alpha1.FindingExcepted {
+		if Fails(res, f) {
 			res.Inside = false
 		}
 	}
@@ -122,8 +153,21 @@ func rank(kind string) int {
 		return 0
 	case v1alpha1.FindingUnresolved:
 		return 1
+	case v1alpha1.FindingOpenEgress:
+		return 2
 	}
-	return 2
+	return 3
+}
+
+// Fails reports whether a finding fails its boundary.
+func Fails(r Result, f v1alpha1.Finding) bool {
+	switch f.Kind {
+	case v1alpha1.FindingExcepted:
+		return false
+	case v1alpha1.FindingOpenEgress:
+		return r.RequireEgressPolicy
+	}
+	return true
 }
 
 // findings turns an exit into an Egress or Unresolved finding, splitting
@@ -251,6 +295,9 @@ func (s *Stack) Host(endpoint string) string {
 		if matches(strings.ToLower(e.Host), h) {
 			l, _ := region.Parse(e.Region)
 			s.Graph.Add(flow.Node{ID: h, Loc: l, Why: "spec.endpoints"})
+			if !region.InCluster(h, func(ns string) bool { return s.In.Namespaces[ns] }) {
+				s.hosts[h] = true
+			}
 			return h
 		}
 	}
@@ -258,6 +305,7 @@ func (s *Stack) Host(endpoint string) string {
 		s.Graph.Add(flow.Node{ID: h, Loc: s.Cluster, Why: "service in the cluster"})
 		return h
 	}
+	s.hosts[h] = true
 	if l, why, ok := region.Host(h); ok {
 		s.Graph.Add(flow.Node{ID: h, Loc: l, Why: why})
 		return h

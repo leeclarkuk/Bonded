@@ -22,8 +22,12 @@ OTEL_CRDS := opentelemetry.io_opentelemetrycollectors opentelemetry.io_instrumen
 AI_GATEWAY ?= v1.3.0
 AI_GATEWAY_CRDS := aigatewayroutes aiservicebackends backendsecuritypolicies mcproutes
 ENVOY_GATEWAY ?= v1.10.0
+# Cilium and Istio releases whose CRDs the egress policies are checked against.
+CILIUM ?= v1.20.2
+CILIUM_CRDS := ciliumnetworkpolicies ciliumclusterwidenetworkpolicies
+ISTIO ?= 1.32.0
 # Manifests checked against a real API server.
-VALIDATE ?= testdata/storage testdata/kafka testdata/telemetry testdata/models examples/demo
+VALIDATE ?= testdata/storage testdata/kafka testdata/telemetry testdata/models testdata/egress examples/demo
 # Applied for real first, so the dry run has its namespaces: namespace
 # files, then the rest of each directory's 00- files.
 NAMESPACES := $(wildcard $(addsuffix /00-namespaces.yaml,$(VALIDATE)) $(addsuffix /*/00-namespaces.yaml,$(VALIDATE)))
@@ -69,16 +73,28 @@ kind-up:
 	curl -fsSL -o $@/gateway.envoyproxy.io_backends.yaml \
 		https://raw.githubusercontent.com/envoyproxy/gateway/$(ENVOY_GATEWAY)/charts/gateway-helm/charts/crds/crds/generated/gateway.envoyproxy.io_backends.yaml
 
+.cache/cilium-$(CILIUM):
+	mkdir -p $@
+	for c in $(CILIUM_CRDS); do curl -fsSL -o $@/$$c.yaml \
+		https://raw.githubusercontent.com/cilium/cilium/$(CILIUM)/pkg/k8s/apis/cilium.io/client/crds/v2/$$c.yaml || exit 1; done
+
+.cache/istio-$(ISTIO):
+	mkdir -p $@
+	curl -fsSL -o $@/crd-all.gen.yaml \
+		https://raw.githubusercontent.com/istio/istio/$(ISTIO)/manifests/charts/base/files/crd-all.gen.yaml
+
 # Loads Bonded's CRD and those of provider-aws, Strimzi, the OpenTelemetry
-# operator and Envoy AI Gateway into a real API server, then server-side dry-runs the manifests.
+# operator, Envoy AI Gateway, Cilium and Istio into a real API server,
+# then server-side dry-runs the manifests.
 # Unknown fields fail (strict validation), so this also checks the field
 # names Bonded reads.
-kind-validate: kind-up .cache/crds-$(PROVIDER_AWS) .cache/strimzi-$(STRIMZI) .cache/otel-operator-$(OTEL_OPERATOR) .cache/ai-gateway-$(AI_GATEWAY)
+kind-validate: kind-up .cache/crds-$(PROVIDER_AWS) .cache/strimzi-$(STRIMZI) .cache/otel-operator-$(OTEL_OPERATOR) .cache/ai-gateway-$(AI_GATEWAY) .cache/cilium-$(CILIUM) .cache/istio-$(ISTIO)
 	kubectl --context kind-$(CLUSTER) apply -f config/crd/
 	kubectl --context kind-$(CLUSTER) apply --server-side $(addprefix -f .cache/crds-$(PROVIDER_AWS)/,$(addsuffix .yaml,$(PROVIDER_CRDS)))
 	kubectl --context kind-$(CLUSTER) apply --server-side $(addprefix -f .cache/strimzi-$(STRIMZI)/,$(addsuffix .yaml,$(STRIMZI_CRDS)))
 	kubectl --context kind-$(CLUSTER) apply --server-side $(addprefix -f .cache/otel-operator-$(OTEL_OPERATOR)/,$(addsuffix .yaml,$(OTEL_CRDS)))
 	kubectl --context kind-$(CLUSTER) apply --server-side -f .cache/ai-gateway-$(AI_GATEWAY)/
+	kubectl --context kind-$(CLUSTER) apply --server-side -f .cache/cilium-$(CILIUM)/ -f .cache/istio-$(ISTIO)/
 	kubectl --context kind-$(CLUSTER) wait --for condition=established crd --all --timeout=60s
 	kubectl --context kind-$(CLUSTER) apply $(addprefix -f ,$(SETUP))
 	kubectl --context kind-$(CLUSTER) apply --dry-run=server -R $(addprefix -f ,$(VALIDATE))

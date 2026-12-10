@@ -54,7 +54,7 @@ func otelFixture(t *testing.T, body string, exceptions ...string) *Report {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Run(in)
+	return pathsOnly(Run(in))
 }
 
 func app(name, env, annotations string) string {

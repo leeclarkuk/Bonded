@@ -24,14 +24,17 @@ MirrorMaker 2 job copies the documents topic to an MSK cluster in Dublin.
 In rag-london the same three go to Tempo in the cluster, a second London
 bucket and an MSK cluster in London.
 
+Both stacks have the same egress policy: pods reach each other, cluster DNS
+and the VPC, and the collector exports over HTTPS. It blocks none of the
+three paths. A rule that allows port 443 doesn't say where the data lands.
+
 Gateways enforce residency on the model call. The other paths are easier to
 miss, and they're the ones above. Bonded reads them from the same manifests
 the stack is deployed from, so the answer to "where does our data go?"
 comes from the config, not from a contract.
 
-Bonded is early. It follows storage, replication, Kafka, telemetry and
-model endpoints today. Egress policy and Snowflake are being added one at a
-time.
+Bonded is early. It follows storage, replication, Kafka, telemetry, model
+endpoints and egress policy today. Snowflake is next.
 
 ## The API
 
@@ -49,6 +52,7 @@ spec:
     - {host: llm.internal.example.co.uk, region: aws/eu-west-2}
   exceptions:                    # paths that leave on purpose, with the reason on record
     - {to: api.eu1.honeycomb.io, data: [telemetry], reason: metrics only}
+  requireEgressPolicy: true      # fail on open egress, not just report it
 ```
 
 A country code allows every region Bonded knows in that country. Kubernetes
@@ -159,15 +163,38 @@ An `AIServiceBackend` has to point at a `Backend`, not a Service, so a
 self-hosted model is reached through a `Backend` whose `fqdn` is the
 Service's cluster name.
 
+**Egress policy.** A flow is removed only when an egress policy is known
+to block it. Bonded reads:
+
+- NetworkPolicy: pod and namespace selectors, and `ipBlock`;
+- CiliumNetworkPolicy and CiliumClusterwideNetworkPolicy: `toEndpoints`,
+  `toEntities`, `toFQDNs`, `toCIDR`, `toCIDRSet` and `egressDeny`. Cilium
+  enforces NetworkPolicy too, so allow rules from both add up, and a deny
+  rule wins;
+- Istio's `REGISTRY_ONLY` outbound policy, from a `Sidecar` or the `istio`
+  ConfigMap, with the hosts of every `ServiceEntry` the namespace can see.
+  It counts only when the sidecar is surely injected and no
+  `traffic.sidecar.istio.io/exclude*` annotation sends traffic around it.
+
+A host name can't be matched to a CIDR without a DNS lookup, so an
+`ipBlock` narrower than `0.0.0.0/0` never blocks a host. A selector on a
+label Bonded can't be sure of, such as one a controller adds, never
+decides anything. Ports are ignored. If the manifests hold an
+AdminNetworkPolicy, which Bonded doesn't read yet, no NetworkPolicy or
+Cilium policy removes a flow. Bonded assumes the cluster enforces the
+policies it is given, and that the manifests hold every policy that
+applies to the stack. The JSON report lists each blocked flow under
+`blocked`, with the policies that block it.
+
 Snowflake account URLs (`<account>.eu-west-2.aws.snowflakecomputing.com`)
 are placed by the region in them. An org-account URL has no region, so it
 is Unresolved until `spec.endpoints` places it.
 
 `make kind-validate` dry-runs the test manifests and the demo against the
 CRDs of provider-aws v2.10.0, Strimzi 1.3.1, the OpenTelemetry operator
-v0.165.0, Envoy AI Gateway v1.3.0 and Envoy Gateway v1.10.0 on a kind
-cluster, with strict field validation, so the field names Bonded reads are
-real.
+v0.165.0, Envoy AI Gateway v1.3.0, Envoy Gateway v1.10.0, Cilium v1.20.2
+and Istio 1.32.0 on a kind cluster, with strict field validation, so the
+field names Bonded reads are real.
 
 ## What a result means
 
@@ -178,6 +205,9 @@ real.
   fails rather than guesses. Place it with `spec.endpoints`.
 - **Excepted**: an Egress that an exception accepts. It is reported with its
   reason and doesn't fail the check.
+- **OpenEgress**: a workload in scope that no egress policy limits. It
+  could send its data anywhere, whatever the manifests say it does. It is
+  reported, and fails the check only with `requireEgressPolicy: true`.
 
 Bonded places a host from the boundary's endpoints first, then Kubernetes
 service names, then the region in an AWS or Google Cloud endpoint, then a

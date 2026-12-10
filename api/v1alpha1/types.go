@@ -49,6 +49,10 @@ type DataBoundarySpec struct {
 	Endpoints []Endpoint `json:"endpoints,omitempty"`
 	// Exceptions are paths that leave the boundary on purpose.
 	Exceptions []Exception `json:"exceptions,omitempty"`
+	// RequireEgressPolicy fails the check when a workload in scope has
+	// open egress. Otherwise open egress is reported and the check
+	// passes.
+	RequireEgressPolicy bool `json:"requireEgressPolicy,omitempty"`
 }
 
 // Cluster is the Kubernetes cluster the manifests are applied to.
@@ -95,6 +99,10 @@ const (
 	// FindingExcepted is an Egress that an Exception accepts. It is
 	// reported but doesn't fail the check.
 	FindingExcepted = "Excepted"
+	// FindingOpenEgress is a workload in scope that no egress policy
+	// limits, so it could send its data anywhere. It fails the check only
+	// when the boundary requires an egress policy.
+	FindingOpenEgress = "OpenEgress"
 )
 
 // Finding is one path out of the boundary.
