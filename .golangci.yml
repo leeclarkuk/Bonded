@@ -1,0 +1,23 @@
+version: "2"
+linters:
+  exclusions:
+    # Standard exclusions: unchecked fmt.Fprint*/Close errors and doc-comment
+    # nits on non-exported-API patterns.
+    presets:
+      - std-error-handling
+      - comments
+  enable:
+    - errorlint
+    - gocritic
+    - misspell
+    - revive
+    - unconvert
+    - unparam
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/leeclarkuk/Bonded

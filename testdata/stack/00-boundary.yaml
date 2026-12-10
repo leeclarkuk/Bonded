@@ -1,0 +1,11 @@
+apiVersion: bonded.dev/v1alpha1
+kind: DataBoundary
+metadata: {name: uk-only, namespace: rag}
+spec:
+  description: prompts, embeddings and documents stay in the UK
+  regions: [GB]
+  cluster: {region: aws/eu-west-2}
+  endpoints:
+    - {host: llm.internal.example.co.uk, region: aws/eu-west-2}
+  exceptions:
+    - {to: api.eu1.honeycomb.io, data: [telemetry], reason: metrics and spans with prompts removed}

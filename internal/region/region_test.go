@@ -1,0 +1,108 @@
+package region
+
+import "testing"
+
+func TestParse(t *testing.T) {
+	for in, want := range map[string]Location{
+		"aws/eu-west-2":    {Region: "aws/eu-west-2", Country: "GB"},
+		"azure/uksouth":    {Region: "azure/uksouth", Country: "GB"},
+		"gcp/europe-west2": {Region: "gcp/europe-west2", Country: "GB"},
+		"aws/eu-west-9":    {Region: "aws/eu-west-9"}, // unknown region: no country
+		"GB":               {Country: "GB"},
+	} {
+		got, err := Parse(in)
+		if err != nil || got != want {
+			t.Errorf("Parse(%q) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "gb", "london", "ibm/eu-gb", "aws/", "GBR"} {
+		if _, err := Parse(bad); err == nil {
+			t.Errorf("Parse(%q) should fail", bad)
+		}
+	}
+}
+
+func TestBoundary(t *testing.T) {
+	b, err := NewBoundary([]string{"GB", "aws/eu-west-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		loc  Location
+		want bool
+	}{
+		{Location{Region: "aws/eu-west-2", Country: "GB"}, true},
+		{Location{Region: "azure/ukwest", Country: "GB"}, true},
+		{Location{Region: "aws/eu-west-1", Country: "IE"}, true}, // listed by name
+		{Location{Region: "aws/us-east-1", Country: "US"}, false},
+		{Location{Country: "EU"}, false},
+		{Location{Region: "aws/eu-west-9"}, false},
+		{Location{}, false},
+	} {
+		if got := b.Contains(c.loc); got != c.want {
+			t.Errorf("Contains(%v) = %v, want %v", c.loc, got, c.want)
+		}
+	}
+	if _, err := NewBoundary(nil); err == nil {
+		t.Error("an empty boundary should fail")
+	}
+}
+
+func TestHostOf(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://API.example.com:443/v1": "api.example.com",
+		"otel-collector:4317":            "otel-collector",
+		"dns:///otel.observability:4317": "otel.observability",
+		"api.example.com/v1/traces":      "api.example.com",
+		"api.example.com":                "api.example.com",
+		"  ":                             "",
+	} {
+		if got := HostOf(in); got != want {
+			t.Errorf("HostOf(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestInCluster(t *testing.T) {
+	ns := func(n string) bool { return n == "observability" }
+	for host, want := range map[string]bool{
+		"otel-collector":                       true,
+		"otel.observability":                   true,
+		"otel.observability.svc":               true,
+		"otel.observability.svc.cluster.local": true,
+		"honeycomb.tech":                       false, // not a namespace in the manifests
+		"otel.svc.example.com":                 false,
+		"10.0.0.1":                             false,
+		"api.openai.com":                       false,
+	} {
+		if got := InCluster(host, ns); got != want {
+			t.Errorf("InCluster(%q) = %v, want %v", host, got, want)
+		}
+	}
+}
+
+func TestHost(t *testing.T) {
+	for host, want := range map[string]Location{
+		"bedrock-runtime.eu-west-2.amazonaws.com":   {Region: "aws/eu-west-2", Country: "GB"},
+		"s3.us-east-1.amazonaws.com":                {Region: "aws/us-east-1", Country: "US"},
+		"s3-eu-west-1.amazonaws.com":                {Region: "aws/eu-west-1", Country: "IE"},
+		"logs-us-east-1.s3.eu-west-2.amazonaws.com": {Region: "aws/eu-west-2", Country: "GB"},
+		"europe-west2-aiplatform.googleapis.com":    {Region: "gcp/europe-west2", Country: "GB"},
+		"api.openai.com":                            {Country: "US"},
+		"api.eu1.honeycomb.io":                      {Country: "EU"},
+		"api.honeycomb.io":                          {Country: "US"},
+		"trace.agent.datadoghq.eu":                  {Country: "EU"},
+		"http-intake.logs.us5.datadoghq.com":        {Country: "US"},
+		"o123.ingest.de.sentry.io":                  {Country: "DE"},
+	} {
+		got, _, ok := Host(host)
+		if !ok || got != want {
+			t.Errorf("Host(%q) = %v, %v; want %v", host, got, ok, want)
+		}
+	}
+	for _, host := range []string{"s3.amazonaws.com", "aiplatform.googleapis.com", "llm.internal.example.co.uk", "my-openai.openai.azure.com"} {
+		if l, _, ok := Host(host); ok {
+			t.Errorf("Host(%q) = %v; want unplaced", host, l)
+		}
+	}
+}

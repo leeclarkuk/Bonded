@@ -1,0 +1,68 @@
+# Bonded
+
+A DataBoundary names the regions an AI stack's data may live in. Bonded
+follows every path a prompt, an embedding or a document can take out of the
+stack, from the manifests alone, and fails if any of them ends outside
+those regions.
+
+Gateways enforce residency on the model call. The other paths are easier to
+miss: a trace exporter that ships prompts to a US endpoint, a backup bucket
+that replicates to another region, a mirror that copies a topic to another
+cluster. Bonded reads those from the same manifests the stack is deployed
+from, so the answer to "where does our data go?" comes from the config, not
+from a contract.
+
+Bonded is early. This version has the API, the region model, the graph and
+the check. The paths it follows (storage and replication, Kafka mirrors,
+telemetry exporters, model endpoints, egress policy and Snowflake) are
+being added one at a time.
+
+## The API
+
+```yaml
+apiVersion: bonded.dev/v1alpha1
+kind: DataBoundary
+metadata: {name: uk-only, namespace: rag}
+spec:
+  description: prompts, embeddings and documents stay in the UK
+  regions: [GB]                  # or by name: aws/eu-west-2, azure/uksouth, gcp/europe-west2
+  cluster: {region: aws/eu-west-2}
+  scope:
+    namespaces: [rag]            # defaults to the DataBoundary's own
+  endpoints:                     # hosts Bonded can't place by itself
+    - {host: llm.internal.example.co.uk, region: aws/eu-west-2}
+  exceptions:                    # paths that leave on purpose, with the reason on record
+    - {to: api.eu1.honeycomb.io, data: [telemetry], reason: metrics only}
+```
+
+A country code allows every region Bonded knows in that country. Kubernetes
+manifests don't say where the cluster is, so the boundary does.
+
+The CRD is in [config/crd](config/crd).
+
+## What a result means
+
+- **Egress**: data reaches somewhere outside the boundary. The report gives
+  the classes of data (prompts, embeddings, documents, telemetry) and the
+  full path.
+- **Unresolved**: Bonded can't place a host, bucket or cluster, so the check
+  fails rather than guesses. Place it with `spec.endpoints`.
+- **Excepted**: an Egress that an exception accepts. It is reported with its
+  reason and doesn't fail the check.
+
+Bonded places a host from the boundary's endpoints first, then Kubernetes
+service names, then the region in an AWS or Google Cloud endpoint, then a
+table of SaaS endpoints. It never looks anything up on the network. A
+workload is assumed to hold every class of data, and each flow says what it
+carries, so a result is an upper bound.
+
+## Usage
+
+```
+make build
+./bin/bonded check -f ./manifests            # exit 2 if any path leaves a boundary
+./bin/bonded check -f ./manifests -o json
+```
+
+Exit codes: 0 inside every boundary, 2 any path leaves one or can't be
+placed, 1 error.

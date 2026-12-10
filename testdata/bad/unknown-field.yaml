@@ -1,0 +1,7 @@
+apiVersion: bonded.dev/v1alpha1
+kind: DataBoundary
+metadata: {name: typo}
+spec:
+  regions: [GB]
+  cluster: {region: aws/eu-west-2}
+  regoins: [US]

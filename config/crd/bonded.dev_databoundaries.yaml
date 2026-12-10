@@ -1,0 +1,93 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: databoundaries.bonded.dev
+spec:
+  group: bonded.dev
+  names:
+    kind: DataBoundary
+    listKind: DataBoundaryList
+    plural: databoundaries
+    singular: databoundary
+    shortNames: [db]
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - name: Regions
+          type: string
+          jsonPath: .spec.regions
+        - name: Cluster
+          type: string
+          jsonPath: .spec.cluster.region
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: A stack and the regions its prompts, embeddings and documents must stay in.
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata: {type: object}
+            spec:
+              type: object
+              required: [regions, cluster]
+              properties:
+                description:
+                  type: string
+                  description: The boundary in plain words, shown in reports.
+                regions:
+                  type: array
+                  minItems: 1
+                  description: Where data may be stored or processed. A cloud region (aws/eu-west-2) or an ISO country code (GB).
+                  items:
+                    type: string
+                    pattern: '^([a-z]+/[a-z0-9-]+|[A-Z]{2})$'
+                cluster:
+                  type: object
+                  required: [region]
+                  description: Where the stack's own workloads run.
+                  properties:
+                    region:
+                      type: string
+                      pattern: '^[a-z]+/[a-z0-9-]+$'
+                scope:
+                  type: object
+                  properties:
+                    namespaces:
+                      type: array
+                      description: The stack's namespaces. Defaults to the DataBoundary's own.
+                      items: {type: string}
+                endpoints:
+                  type: array
+                  description: Hosts Bonded can't place by itself.
+                  items:
+                    type: object
+                    required: [host, region]
+                    properties:
+                      host:
+                        type: string
+                        description: A host, or *.domain for every host under it.
+                      region:
+                        type: string
+                        pattern: '^([a-z]+/[a-z0-9-]+|[A-Z]{2})$'
+                exceptions:
+                  type: array
+                  description: Paths that leave the boundary on purpose.
+                  items:
+                    type: object
+                    required: [to, reason]
+                    properties:
+                      to:
+                        type: string
+                        description: A host, *.domain or node (Bucket/vectors-dr).
+                      data:
+                        type: array
+                        description: The classes accepted. Empty means all of them.
+                        items:
+                          type: string
+                          enum: [prompt, embedding, document, telemetry]
+                      reason:
+                        type: string
+                        minLength: 1

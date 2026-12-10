@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: Namespace
+    metadata: {name: rag}
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: chat
+      namespace: rag
+      annotations:
+        test.bonded.dev/sends: "http://llm.internal.example.co.uk/v1=prompt https://api.eu1.honeycomb.io=telemetry otel.rag:4317=telemetry"
+  - apiVersion: apps/v1
+    kind: StatefulSet
+    metadata:
+      name: qdrant
+      namespace: rag
+      annotations:
+        test.bonded.dev/sends: "https://api.openai.com/v1/embeddings=prompt,embedding"
+  - apiVersion: batch/v1
+    kind: CronJob
+    metadata:
+      name: ingest
+      namespace: rag
+      annotations:
+        test.bonded.dev/sends: "mystery.example.net=document"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: elsewhere
+  namespace: other
+  annotations:
+    test.bonded.dev/sends: "https://api.anthropic.com=prompt"
