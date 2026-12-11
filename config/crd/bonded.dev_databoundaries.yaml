@@ -15,13 +15,21 @@ spec:
     - name: v1alpha1
       served: true
       storage: true
+      subresources:
+        status: {}
       additionalPrinterColumns:
         - name: Regions
           type: string
           jsonPath: .spec.regions
-        - name: Cluster
+        - name: Inside
           type: string
-          jsonPath: .spec.cluster.region
+          jsonPath: .status.conditions[?(@.type=="Inside")].status
+        - name: Findings
+          type: integer
+          jsonPath: .status.findingCount
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
       schema:
         openAPIV3Schema:
           type: object
@@ -94,3 +102,42 @@ spec:
                 requireEgressPolicy:
                   type: boolean
                   description: Fail when a workload in scope has no egress policy that limits where it can send data.
+            status:
+              type: object
+              description: Written by Bonded's controller.
+              properties:
+                observedGeneration: {type: integer, format: int64}
+                findingCount:
+                  type: integer
+                  description: Findings that fail the boundary.
+                blocked:
+                  type: integer
+                  description: Flows an egress policy blocks.
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    required: [type, status]
+                    properties:
+                      type: {type: string}
+                      status: {type: string, enum: ["True", "False", Unknown]}
+                      reason: {type: string}
+                      message: {type: string}
+                      lastTransitionTime: {type: string, format: date-time}
+                findings:
+                  type: array
+                  description: The first findings, worst first.
+                  items:
+                    type: object
+                    properties:
+                      kind: {type: string}
+                      data:
+                        type: array
+                        items: {type: string}
+                      to: {type: string}
+                      where: {type: string}
+                      summary: {type: string}
+                      path:
+                        type: array
+                        items: {type: string}
+                      reason: {type: string}

@@ -1,6 +1,10 @@
 apiVersion: bonded.dev/v1alpha1
 kind: DataBoundary
-metadata: {name: uk-only, namespace: rag-london}
+metadata:
+  name: uk-only
+  namespace: rag-london
+  # Synced before the stack, so Bonded's webhook checks the stack against it.
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
 spec:
   description: prompts, embeddings and documents stay in the UK
   regions: [GB]

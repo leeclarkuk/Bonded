@@ -1,0 +1,22 @@
+# Merge into argocd-cm: a DataBoundary with a path out shows as Degraded,
+# with the worst path as the message. One with nothing in scope yet shows
+# as Healthy, so a sync wave that puts the boundary first can go on to
+# the stack it guards.
+data:
+  resource.customizations.health.bonded.dev_DataBoundary: |
+    hs = {status = "Progressing", message = "waiting for Bonded to check this boundary"}
+    if obj.status ~= nil and obj.status.conditions ~= nil then
+      for _, c in ipairs(obj.status.conditions) do
+        if c.type == "Inside" then
+          if c.status == "True" then
+            hs.status = "Healthy"
+          elseif c.status == "False" then
+            hs.status = "Degraded"
+          elseif c.reason == "NoWorkloads" then
+            hs.status = "Healthy"
+          end
+          hs.message = c.message
+        end
+      end
+    end
+    return hs

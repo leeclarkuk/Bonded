@@ -269,12 +269,73 @@ followed even when its pattern matches no `KafkaTopic` in the manifests,
 because topics can be created without one. Crossplane composites are read
 only as the managed resources they render, so render them first.
 
+## In the cluster: controller, webhook and Argo CD
+
+`bonded controller` runs the same check against the live cluster, as
+[Plimsoll](https://github.com/leeclarkuk/Plimsoll) does for agents.
+
+- **Status.** Every DataBoundary gets an `Inside` condition, the count of
+  failing findings and the first 20 findings, rechecked on every change
+  to a kind Bonded reads and every 30 seconds.
+
+  ```
+  $ kubectl get databoundaries -A
+  NAMESPACE    NAME      REGIONS   INSIDE   FINDINGS   AGE
+  rag-leaky    uk-only   ["GB"]    False    2          5m
+  rag-london   uk-only   ["GB"]    True     0          5m
+  ```
+
+- **Admission.** In namespaces labelled `bonded.dev/enforce: "true"`, a
+  create, update or delete of anything Bonded reads is replayed against
+  the cluster as it is, and refused if a boundary would gain an Egress
+  path it didn't have, or open egress where it sets
+  `requireEgressPolicy`. Cluster-scoped objects, such as legacy Crossplane
+  buckets and cluster-wide policies, are always checked. An Unresolved
+  finding doesn't refuse a change: in the middle of a sync, what a
+  workload points at may not exist yet. The webhook fails closed.
+
+  ```
+  admission webhook "changes.bonded.dev" denied the request: bonded:
+  creating OpenTelemetryCollector rag-leaky/otel would send data out of its
+  boundary: [1] DataBoundary/rag-leaky/uk-only Egress: prompts, documents,
+  telemetry reach api.honeycomb.io in US via Deployment/rag-leaky/chat →
+  [env OTEL_EXPORTER_OTLP_ENDPOINT] OpenTelemetryCollector/rag-leaky/otel →
+  [traces exporter otlphttp/apm] api.honeycomb.io
+  ```
+
+- **Argo CD.** [deploy/argocd-health.yaml](deploy/argocd-health.yaml)
+  makes a DataBoundary with a path out Degraded, with the worst path as
+  the message. Put the boundary in sync wave `-1`, so it is in place
+  before the stack it guards; until a workload is deployed it reads as
+  Healthy.
+
+Bonded's service account only reads, apart from writing DataBoundary
+status. It doesn't read Secrets, so a setting held only in a Secret isn't
+seen in the cluster, and Terraform isn't read live: use `bonded check -f`
+for those. Workloads and Services that a controller made from another
+object are left out, so a cluster reads as its manifests do.
+`bonded check --live` gives the same view from the command line.
+
+```sh
+make deploy         # builds the image, and runs Bonded in the kind cluster
+make argocd-demo    # Argo CD syncs both stacks from an in-cluster git server
+```
+
+In the demo, rag-london syncs and its boundary is Healthy. rag-leaky's
+sync fails. For each of its three paths out, Bonded refuses whichever
+object would complete the path, in the order Argo CD applies them: here
+the US bucket, the collector and the Kafka cluster. None of its data
+leaves the UK, and its boundary is Degraded: the chat service sends
+traces to a collector that isn't there, and the backups replicate to a
+bucket that isn't there.
+
 ## Build
 
 ```sh
 make build test lint
 make demo            # exits 2: rag-leaky leaves the UK, rag-london doesn't
 make kind-validate   # dry-runs the test manifests and the demo against real CRDs on kind
+                     # (in a cluster without Bonded's webhook, which refuses rag-leaky)
 make tf-validate     # checks the Snowflake Terraform against the provider's schema
 make gif             # redraws docs/demo.gif from a real run of the demo
 ```
@@ -283,6 +344,8 @@ make gif             # redraws docs/demo.gif from a real run of the demo
 bonded check -f ./manifests                     # exit 2 if any path leaves a boundary
 bonded check -f ./manifests -o json             # every finding, path and blocked flow
 bonded check -f ./manifests -f ./terraform      # with the Terraform for Snowflake
+bonded check --live --context prod              # the cluster as it is
+bonded controller                               # status and admission, in the cluster
 ```
 
 Exit codes: 0 inside every boundary, 2 any path leaves one or can't be
@@ -290,11 +353,8 @@ placed, 1 error.
 
 ## Roadmap
 
-1. A controller, admission webhook and Argo CD health check, as
-   [Plimsoll](https://github.com/leeclarkuk/Plimsoll) has, so a sync that
-   would send data out of the boundary is refused.
-2. A GitHub Action for pull requests.
-3. Gravitee gateway config, alongside Envoy AI Gateway and LiteLLM.
-4. More of the Terraform: modules, S3 replication and RDS replicas
+1. A GitHub Action for pull requests.
+2. Gravitee gateway config, alongside Envoy AI Gateway and LiteLLM.
+3. More of the Terraform: modules, S3 replication and RDS replicas
    written in Terraform rather than Crossplane.
-5. AdminNetworkPolicy, so cluster-wide policy can remove a flow too.
+4. AdminNetworkPolicy, so cluster-wide policy can remove a flow too.

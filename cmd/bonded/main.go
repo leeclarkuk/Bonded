@@ -3,15 +3,19 @@
 //
 //	bonded check -f ./manifests            # exit 2 if any path leaves a boundary
 //	bonded check -f ./manifests -o json
+//	bonded check --live                    # the current kubeconfig context
+//	bonded controller                      # status, and the admission webhook
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/leeclarkuk/Bonded/api/v1alpha1"
 	"github.com/leeclarkuk/Bonded/internal/check"
@@ -25,9 +29,15 @@ func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
-const usage = "usage:\n  bonded check -f <file|dir> [-f ...] [-n namespace] [-o text|json] [--max N]"
+const usage = `usage:
+  bonded check -f <file|dir> [-f ...] [-n namespace] [-o text|json] [--max N]
+  bonded check --live [--kubeconfig file] [--context name] [-o text|json] [--max N]
+  bonded controller [--kubeconfig file] [--context name] [--in-cluster] [--resync 30s] [--webhook-addr :9443] [--cert-dir /certs]`
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "controller" {
+		return runController(args[1:], stderr)
+	}
 	if len(args) == 0 || args[0] != "check" {
 		fmt.Fprintln(stderr, usage)
 		return 1
@@ -39,10 +49,23 @@ func run(args []string, stdout, stderr io.Writer) int {
 	ns := fs.String("n", "default", "namespace for namespaced objects that have none")
 	out := fs.String("o", "text", "output format: text or json")
 	limit := fs.Int("max", 5, "findings shown per boundary in text output (0 for all)")
+	live := fs.Bool("live", false, "read the cluster instead of files")
+	var cl cluster
+	cl.flags(fs)
 	if err := fs.Parse(args[1:]); err != nil {
 		return 1
 	}
-	in, err := load.Files(files, *ns)
+	var in *load.Input
+	var err error
+	if *live {
+		if len(files) > 0 {
+			fmt.Fprintln(stderr, "bonded: --live and -f don't go together")
+			return 1
+		}
+		in, err = liveInput(cl)
+	} else {
+		in, err = load.Files(files, *ns)
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "bonded:", err)
 		return 1
@@ -146,4 +169,22 @@ func text(w, ew io.Writer, rep *check.Report, limit int) {
 			fmt.Fprintf(w, "             %s %s\n", word, strings.Join(f.Path, " → "))
 		}
 	}
+}
+
+func liveInput(cl cluster) (*load.Input, error) {
+	dyn, disc, err := cl.clients()
+	if err != nil {
+		return nil, err
+	}
+	res, err := load.Resources(disc)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	snap, err := load.Live(ctx, dyn, res)
+	if err != nil {
+		return nil, err
+	}
+	return snap.Input(), nil
 }

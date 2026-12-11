@@ -21,15 +21,42 @@ type ObjectMeta struct {
 	Namespace   string            `json:"namespace,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
 	Annotations map[string]string `json:"annotations,omitempty"`
+	Generation  int64             `json:"generation,omitempty"`
 }
 
 // DataBoundary is a stack and the regions its data must stay in.
 type DataBoundary struct {
-	APIVersion string           `json:"apiVersion"`
-	Kind       string           `json:"kind"`
-	Metadata   ObjectMeta       `json:"metadata"`
-	Spec       DataBoundarySpec `json:"spec"`
+	APIVersion string             `json:"apiVersion"`
+	Kind       string             `json:"kind"`
+	Metadata   ObjectMeta         `json:"metadata"`
+	Spec       DataBoundarySpec   `json:"spec"`
+	Status     DataBoundaryStatus `json:"status,omitempty"`
 }
+
+// DataBoundaryStatus is written by Bonded's controller.
+type DataBoundaryStatus struct {
+	ObservedGeneration int64       `json:"observedGeneration,omitempty"`
+	Conditions         []Condition `json:"conditions,omitempty"`
+	// FindingCount is how many findings fail the boundary.
+	FindingCount int `json:"findingCount,omitempty"`
+	// Blocked is how many flows an egress policy blocks.
+	Blocked int `json:"blocked,omitempty"`
+	// Findings are the first findings, worst first.
+	Findings []Finding `json:"findings,omitempty"`
+}
+
+// Condition mirrors metav1.Condition.
+type Condition struct {
+	Type               string `json:"type"`
+	Status             string `json:"status"`
+	Reason             string `json:"reason,omitempty"`
+	Message            string `json:"message,omitempty"`
+	LastTransitionTime string `json:"lastTransitionTime,omitempty"`
+}
+
+// ConditionInside is True when every path the stack's data can take stays
+// inside the boundary.
+const ConditionInside = "Inside"
 
 // DataBoundarySpec describes the stack and its boundary.
 type DataBoundarySpec struct {

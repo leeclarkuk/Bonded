@@ -1,0 +1,23 @@
+# Demo only: no workload image, Crossplane provider, Strimzi or
+# OpenTelemetry operator runs in the kind cluster, so these never report
+# ready. Show them as Healthy so each app's health is its DataBoundary's;
+# Bonded reads them either way.
+data:
+  resource.customizations.health.apps_Deployment: |
+    return {status = "Healthy", message = "not run in this demo"}
+  resource.customizations.health.apps_StatefulSet: |
+    return {status = "Healthy", message = "not run in this demo"}
+  resource.customizations.health.kafka.strimzi.io_Kafka: |
+    return {status = "Healthy", message = "not run in this demo"}
+  resource.customizations.health.kafka.strimzi.io_KafkaTopic: |
+    return {status = "Healthy", message = "not run in this demo"}
+  resource.customizations.health.kafka.strimzi.io_KafkaMirrorMaker2: |
+    return {status = "Healthy", message = "not run in this demo"}
+  resource.customizations.health.opentelemetry.io_OpenTelemetryCollector: |
+    return {status = "Healthy", message = "not run in this demo"}
+  resource.customizations.health.s3.aws.upbound.io_Bucket: |
+    return {status = "Healthy", message = "not run in this demo"}
+  resource.customizations.health.s3.aws.upbound.io_BucketReplicationConfiguration: |
+    return {status = "Healthy", message = "not run in this demo"}
+  resource.customizations.health.kafka.aws.upbound.io_Cluster: |
+    return {status = "Healthy", message = "not run in this demo"}

@@ -35,7 +35,7 @@ VALIDATE ?= testdata/storage testdata/kafka testdata/telemetry testdata/models t
 NAMESPACES := $(wildcard $(addsuffix /00-namespaces.yaml,$(VALIDATE)) $(addsuffix /*/00-namespaces.yaml,$(VALIDATE)))
 SETUP := $(NAMESPACES) $(filter-out $(NAMESPACES),$(wildcard $(addsuffix /00-*.yaml,$(VALIDATE)) $(addsuffix /*/00-*.yaml,$(VALIDATE))))
 
-.PHONY: build test lint demo gif kind-up kind-validate kind-down tf-validate
+.PHONY: build test lint demo gif kind-up kind-crds kind-validate kind-down tf-validate image deploy argocd-demo
 
 build:
 	$(GO) build -o bin/bonded ./cmd/bonded
@@ -89,12 +89,12 @@ kind-up:
 	curl -fsSL -o $@/crd-all.gen.yaml \
 		https://raw.githubusercontent.com/istio/istio/$(ISTIO)/manifests/charts/base/files/crd-all.gen.yaml
 
-# Loads Bonded's CRD and those of provider-aws, Strimzi, the OpenTelemetry
+# kind-crds loads Bonded's CRD and those of provider-aws, Strimzi, the OpenTelemetry
 # operator, Envoy AI Gateway, Cilium and Istio into a real API server,
-# then server-side dry-runs the manifests.
+# and kind-validate then server-side dry-runs the manifests.
 # Unknown fields fail (strict validation), so this also checks the field
 # names Bonded reads.
-kind-validate: kind-up .cache/crds-$(PROVIDER_AWS) .cache/strimzi-$(STRIMZI) .cache/otel-operator-$(OTEL_OPERATOR) .cache/ai-gateway-$(AI_GATEWAY) .cache/cilium-$(CILIUM) .cache/istio-$(ISTIO)
+kind-crds: kind-up .cache/crds-$(PROVIDER_AWS) .cache/strimzi-$(STRIMZI) .cache/otel-operator-$(OTEL_OPERATOR) .cache/ai-gateway-$(AI_GATEWAY) .cache/cilium-$(CILIUM) .cache/istio-$(ISTIO)
 	kubectl --context kind-$(CLUSTER) apply -f config/crd/
 	kubectl --context kind-$(CLUSTER) apply --server-side $(addprefix -f .cache/crds-$(PROVIDER_AWS)/,$(addsuffix .yaml,$(PROVIDER_CRDS)))
 	kubectl --context kind-$(CLUSTER) apply --server-side $(addprefix -f .cache/strimzi-$(STRIMZI)/,$(addsuffix .yaml,$(STRIMZI_CRDS)))
@@ -102,6 +102,12 @@ kind-validate: kind-up .cache/crds-$(PROVIDER_AWS) .cache/strimzi-$(STRIMZI) .ca
 	kubectl --context kind-$(CLUSTER) apply --server-side -f .cache/ai-gateway-$(AI_GATEWAY)/
 	kubectl --context kind-$(CLUSTER) apply --server-side -f .cache/cilium-$(CILIUM)/ -f .cache/istio-$(ISTIO)/
 	kubectl --context kind-$(CLUSTER) wait --for condition=established crd --all --timeout=60s
+
+# The dry run goes through admission, so in a cluster where Bonded's
+# webhook runs, rag-leaky would be refused: use another CLUSTER.
+kind-validate: kind-crds
+	@if kubectl --context kind-$(CLUSTER) get validatingwebhookconfiguration bonded >/dev/null 2>&1; then \
+		echo "Bonded's webhook runs in kind-$(CLUSTER) and refuses rag-leaky; use CLUSTER=<another>"; exit 1; fi
 	kubectl --context kind-$(CLUSTER) apply $(addprefix -f ,$(SETUP))
 	kubectl --context kind-$(CLUSTER) apply --dry-run=server -R $(addprefix -f ,$(VALIDATE))
 
@@ -114,3 +120,42 @@ tf-validate:
 	for d in $(TF_VALIDATE); do \
 		TF_DATA_DIR=$(CURDIR)/.cache/terraform/$$(echo $$d | tr / _) terraform -chdir=$$d init -backend=false -input=false >/dev/null && \
 		TF_DATA_DIR=$(CURDIR)/.cache/terraform/$$(echo $$d | tr / _) terraform -chdir=$$d validate || exit 1; done
+
+ARCH ?= $(shell $(GO) env GOARCH)
+ARGOCD ?= v3.6.6
+
+# Linux binaries for the images, built outside Docker (see Dockerfile).
+image:
+	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 $(GO) build -trimpath -o bin/linux-$(ARCH)/bonded ./cmd/bonded
+	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 $(GO) build -trimpath -o bin/linux-$(ARCH)/gitserver ./hack/gitserver
+	docker build --build-arg TARGETARCH=$(ARCH) -t bonded:dev .
+	docker build --build-arg TARGETARCH=$(ARCH) -t bonded-gitserver:dev -f hack/gitserver/Dockerfile .
+
+# Bonded's controller and webhook in the kind cluster.
+deploy: kind-crds image
+	kind load docker-image bonded:dev --name $(CLUSTER)
+	kubectl --context kind-$(CLUSTER) apply -f deploy/bonded.yaml
+	hack/webhook-certs.sh kind-$(CLUSTER)
+	kubectl --context kind-$(CLUSTER) -n bonded-system rollout restart deployment/bonded
+	kubectl --context kind-$(CLUSTER) -n bonded-system rollout status deployment/bonded --timeout=120s
+
+# The full demo: Argo CD syncs both stacks from an in-cluster git server.
+# rag-london syncs and is Healthy; Bonded refuses rag-leaky's collector,
+# bucket replication and mirror, and its boundary is Degraded.
+argocd-demo: deploy
+	kind load docker-image bonded-gitserver:dev --name $(CLUSTER)
+	kubectl --context kind-$(CLUSTER) apply -f examples/argocd/gitserver.yaml
+	kubectl --context kind-$(CLUSTER) -n gitserver rollout restart deployment/gitserver
+	kubectl --context kind-$(CLUSTER) create namespace argocd --dry-run=client -o yaml | kubectl --context kind-$(CLUSTER) apply -f -
+	kubectl --context kind-$(CLUSTER) -n argocd apply --server-side --force-conflicts \
+		-f https://raw.githubusercontent.com/argoproj/argo-cd/$(ARGOCD)/manifests/install.yaml
+	kubectl --context kind-$(CLUSTER) -n argocd patch configmap argocd-cm --type merge --patch-file deploy/argocd-health.yaml
+	kubectl --context kind-$(CLUSTER) -n argocd patch configmap argocd-cm --type merge --patch-file examples/argocd/argocd-cm-demo.yaml
+	kubectl --context kind-$(CLUSTER) -n argocd patch configmap argocd-cmd-params-cm --type merge -p '{"data":{"controller.resource.health.persist":"true"}}'
+	kubectl --context kind-$(CLUSTER) -n argocd rollout restart deployment/argocd-repo-server statefulset/argocd-application-controller
+	kubectl --context kind-$(CLUSTER) -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
+	kubectl --context kind-$(CLUSTER) -n argocd rollout status deployment/argocd-repo-server --timeout=300s
+	kubectl --context kind-$(CLUSTER) -n gitserver rollout status deployment/gitserver --timeout=120s
+	kubectl --context kind-$(CLUSTER) apply -f examples/argocd/apps.yaml
+	@echo "Argo CD UI: kubectl --context kind-$(CLUSTER) -n argocd port-forward svc/argocd-server 8080:443"
+	@echo "admin password: kubectl --context kind-$(CLUSTER) -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"

@@ -1,0 +1,50 @@
+# Three Argo CD applications from the in-cluster git server: the shared
+# platform, then one per stack. The stacks are the same RAG service; only
+# where rag-leaky's telemetry, backups and topics go differs.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitserver.gitserver.svc/bonded.git
+    targetRevision: main
+    path: examples/demo/platform
+  destination: {server: https://kubernetes.default.svc}
+  syncPolicy:
+    automated: {}
+    retry: {limit: 2}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rag-london
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitserver.gitserver.svc/bonded.git
+    targetRevision: main
+    path: examples/demo/rag-london
+  destination: {server: https://kubernetes.default.svc}
+  syncPolicy:
+    automated: {}
+    retry: {limit: 2}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rag-leaky
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitserver.gitserver.svc/bonded.git
+    targetRevision: main
+    path: examples/demo/rag-leaky
+  destination: {server: https://kubernetes.default.svc}
+  syncPolicy:
+    automated: {}
+    retry: {limit: 2}

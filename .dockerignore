@@ -1,0 +1,4 @@
+*
+!bin/linux-*
+!examples
+!hack/gitserver

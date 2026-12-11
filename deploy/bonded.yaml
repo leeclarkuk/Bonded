@@ -1,0 +1,225 @@
+# Bonded's controller and admission webhook. hack/webhook-certs.sh creates
+# the TLS secret and fills in the webhook's caBundle; use cert-manager
+# outside a local cluster.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bonded-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bonded
+  namespace: bonded-system
+---
+# Read-only, except for DataBoundary status. Note what is absent: Secrets,
+# and any write to workloads, policies or Crossplane objects.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: bonded
+rules:
+  - apiGroups: [""]
+    resources: [pods, configmaps, services, namespaces]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [policy.networking.k8s.io]
+    resources: ["*"]
+    verbs: [get, list, watch]
+  - apiGroups: [bonded.dev]
+    resources: [databoundaries]
+    verbs: [get, list, watch]
+  - apiGroups: [bonded.dev]
+    resources: [databoundaries/status]
+    verbs: [patch]
+  - apiGroups: [s3.aws.upbound.io, s3.aws.m.upbound.io]
+    resources: [buckets, bucketreplicationconfigurations]
+    verbs: [get, list, watch]
+  - apiGroups: [rds.aws.upbound.io, rds.aws.m.upbound.io]
+    resources: [instances, dbinstanceautomatedbackupsreplications]
+    verbs: [get, list, watch]
+  - apiGroups: [kafka.aws.upbound.io, kafka.aws.m.upbound.io]
+    resources: [clusters, serverlessclusters, replicators]
+    verbs: [get, list, watch]
+  - apiGroups: [kafka.strimzi.io]
+    resources: [kafkas, kafkatopics, kafkamirrormaker2s, kafkaconnects, kafkaconnectors]
+    verbs: [get, list, watch]
+  - apiGroups: [opentelemetry.io]
+    resources: [opentelemetrycollectors, instrumentations]
+    verbs: [get, list, watch]
+  - apiGroups: [aigateway.envoyproxy.io]
+    resources: [aigatewayroutes, aiservicebackends, mcproutes]
+    verbs: [get, list, watch]
+  - apiGroups: [gateway.envoyproxy.io]
+    resources: [backends]
+    verbs: [get, list, watch]
+  - apiGroups: [cilium.io]
+    resources: [ciliumnetworkpolicies, ciliumclusterwidenetworkpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.istio.io]
+    resources: [sidecars, serviceentries]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: bonded
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: bonded
+subjects:
+  - kind: ServiceAccount
+    name: bonded
+    namespace: bonded-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bonded
+  namespace: bonded-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: bonded}
+  template:
+    metadata:
+      labels: {app: bonded}
+    spec:
+      serviceAccountName: bonded
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: bonded
+          image: bonded:dev
+          imagePullPolicy: IfNotPresent
+          args: [controller, --in-cluster]
+          ports:
+            - {name: webhook, containerPort: 9443}
+          readinessProbe:
+            httpGet: {path: /healthz, port: webhook, scheme: HTTPS}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: certs, mountPath: /certs, readOnly: true}
+      volumes:
+        - name: certs
+          secret:
+            secretName: bonded-webhook-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bonded
+  namespace: bonded-system
+spec:
+  selector: {app: bonded}
+  ports:
+    - {name: webhook, port: 443, targetPort: webhook}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: bonded
+webhooks:
+  # DataBoundaries are checked for what they say, everywhere.
+  - name: databoundaries.bonded.dev
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Fail
+    timeoutSeconds: 10
+    clientConfig:
+      service: {name: bonded, namespace: bonded-system, path: /validate}
+    rules:
+      - apiGroups: [bonded.dev]
+        apiVersions: ["*"]
+        resources: [databoundaries]
+        operations: [CREATE, UPDATE]
+  # Changes to what Bonded reads are replayed against the cluster, and
+  # refused if a boundary would gain a path out. Only namespaces labelled
+  # bonded.dev/enforce=true are checked; cluster-scoped objects, such as
+  # legacy Crossplane buckets and cluster-wide policies, always are.
+  # Pods and ReplicaSets are left out: a controller makes them from
+  # objects that are checked.
+  - name: changes.bonded.dev
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    # Fail closed: if Bonded is down, these changes are not admitted
+    # unchecked.
+    failurePolicy: Fail
+    timeoutSeconds: 10
+    namespaceSelector:
+      matchLabels: {bonded.dev/enforce: "true"}
+    clientConfig:
+      service: {name: bonded, namespace: bonded-system, path: /validate}
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        resources: [configmaps, services]
+        operations: [CREATE, UPDATE, DELETE]
+      - apiGroups: [apps]
+        apiVersions: ["*"]
+        resources: [deployments, statefulsets, daemonsets]
+        operations: [CREATE, UPDATE, DELETE]
+      - apiGroups: [batch]
+        apiVersions: ["*"]
+        resources: [jobs, cronjobs]
+        operations: [CREATE, UPDATE, DELETE]
+      - apiGroups: [networking.k8s.io]
+        apiVersions: ["*"]
+        resources: [networkpolicies]
+        operations: [CREATE, UPDATE, DELETE]
+      - apiGroups: [policy.networking.k8s.io]
+        apiVersions: ["*"]
+        resources: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+      - apiGroups: [s3.aws.upbound.io, s3.aws.m.upbound.io]
+        apiVersions: ["*"]
+        resources: [buckets, bucketreplicationconfigurations]
+        operations: [CREATE, UPDATE, DELETE]
+      - apiGroups: [rds.aws.upbound.io, rds.aws.m.upbound.io]
+        apiVersions: ["*"]
+        resources: [instances, dbinstanceautomatedbackupsreplications]
+        operations: [CREATE, UPDATE, DELETE]
+      - apiGroups: [kafka.aws.upbound.io, kafka.aws.m.upbound.io]
+        apiVersions: ["*"]
+        resources: [clusters, serverlessclusters, replicators]
+        operations: [CREATE, UPDATE, DELETE]
+      - apiGroups: [kafka.strimzi.io]
+        apiVersions: ["*"]
+        resources: [kafkas, kafkatopics, kafkamirrormaker2s, kafkaconnects, kafkaconnectors]
+        operations: [CREATE, UPDATE, DELETE]
+      - apiGroups: [opentelemetry.io]
+        apiVersions: ["*"]
+        resources: [opentelemetrycollectors, instrumentations]
+        operations: [CREATE, UPDATE, DELETE]
+      - apiGroups: [aigateway.envoyproxy.io]
+        apiVersions: ["*"]
+        resources: [aigatewayroutes, aiservicebackends, mcproutes]
+        operations: [CREATE, UPDATE, DELETE]
+      - apiGroups: [gateway.envoyproxy.io]
+        apiVersions: ["*"]
+        resources: [backends]
+        operations: [CREATE, UPDATE, DELETE]
+      - apiGroups: [cilium.io]
+        apiVersions: ["*"]
+        resources: [ciliumnetworkpolicies, ciliumclusterwidenetworkpolicies]
+        operations: [CREATE, UPDATE, DELETE]
+      - apiGroups: [networking.istio.io]
+        apiVersions: ["*"]
+        resources: [sidecars, serviceentries]
+        operations: [CREATE, UPDATE, DELETE]

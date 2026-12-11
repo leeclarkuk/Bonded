@@ -54,15 +54,20 @@ type Input struct {
 	Warnings  []string
 }
 
+// New starts an empty Input; Add objects to it, then Finish it.
+func New(defaultNamespace string) *Input {
+	if defaultNamespace == "" {
+		defaultNamespace = "default"
+	}
+	return &Input{DefaultNamespace: defaultNamespace, Namespaces: map[string]bool{}}
+}
+
 // Files reads manifests from files and directories.
 func Files(paths []string, defaultNamespace string) (*Input, error) {
 	if len(paths) == 0 {
 		return nil, errors.New("no input paths given")
 	}
-	if defaultNamespace == "" {
-		defaultNamespace = "default"
-	}
-	in := &Input{DefaultNamespace: defaultNamespace, Namespaces: map[string]bool{}}
+	in := New(defaultNamespace)
 	files, err := expand(paths)
 	if err != nil {
 		return nil, err
@@ -80,6 +85,13 @@ func Files(paths []string, defaultNamespace string) (*Input, error) {
 	if in.Terraform, err = terraform.Load(tf); err != nil {
 		return nil, err
 	}
+	in.Finish()
+	return in, nil
+}
+
+// Finish records the namespaces boundaries scope and puts the boundaries
+// in order.
+func (in *Input) Finish() {
 	for _, b := range in.Boundaries {
 		for _, ns := range b.Spec.Scope.Namespaces {
 			in.Namespaces[ns] = true
@@ -88,7 +100,6 @@ func Files(paths []string, defaultNamespace string) (*Input, error) {
 	sort.SliceStable(in.Boundaries, func(i, j int) bool {
 		return Key(in.Boundaries[i].Metadata) < Key(in.Boundaries[j].Metadata)
 	})
-	return in, nil
 }
 
 // Key is namespace/name.
@@ -160,13 +171,15 @@ func (in *Input) addFile(path string) error {
 			}
 			return fmt.Errorf("%s: document %d: %w", path, i+1, err)
 		}
-		if err := in.addObject(obj, path); err != nil {
+		if err := in.Add(obj, path); err != nil {
 			return err
 		}
 	}
 }
 
-func (in *Input) addObject(obj map[string]any, origin string) error {
+// Add adds one object, or each item of a List. A DataBoundary is decoded
+// strictly and validated.
+func (in *Input) Add(obj map[string]any, origin string) error {
 	if obj == nil {
 		return nil
 	}
@@ -174,7 +187,7 @@ func (in *Input) addObject(obj map[string]any, origin string) error {
 	if items, ok := obj["items"].([]any); ok && strings.HasSuffix(kind, "List") {
 		for _, it := range items {
 			if m, ok := it.(map[string]any); ok {
-				if err := in.addObject(m, origin); err != nil {
+				if err := in.Add(m, origin); err != nil {
 					return err
 				}
 			}
@@ -203,13 +216,9 @@ func (in *Input) addObject(obj map[string]any, origin string) error {
 		in.Warnings = append(in.Warnings, fmt.Sprintf("%s: unknown kind %s in %s", origin, kind, v1alpha1.APIVersion))
 		return nil
 	}
-	raw, err := yaml.Marshal(obj)
+	b, err := DecodeBoundary(obj)
 	if err != nil {
-		return err
-	}
-	var b v1alpha1.DataBoundary
-	if err := yaml.UnmarshalStrict(raw, &b); err != nil {
-		return fmt.Errorf("%s: DataBoundary: %w", origin, err)
+		return fmt.Errorf("%s: %w", origin, err)
 	}
 	if b.Metadata.Namespace == "" {
 		b.Metadata.Namespace = in.DefaultNamespace
@@ -222,6 +231,34 @@ func (in *Input) addObject(obj map[string]any, origin string) error {
 	}
 	in.Boundaries = append(in.Boundaries, b)
 	return nil
+}
+
+// DecodeBoundary reads a DataBoundary strictly. Of its metadata only the
+// fields Bonded uses are kept, so one read from a cluster, with its uid
+// and managed fields, decodes as one written by hand does.
+func DecodeBoundary(obj map[string]any) (v1alpha1.DataBoundary, error) {
+	var b v1alpha1.DataBoundary
+	clean := make(map[string]any, len(obj))
+	for k, v := range obj {
+		clean[k] = v
+	}
+	if md, ok := obj["metadata"].(map[string]any); ok {
+		kept := map[string]any{}
+		for _, k := range []string{"name", "namespace", "labels", "annotations", "generation"} {
+			if v, ok := md[k]; ok {
+				kept[k] = v
+			}
+		}
+		clean["metadata"] = kept
+	}
+	raw, err := yaml.Marshal(clean)
+	if err != nil {
+		return b, err
+	}
+	if err := yaml.UnmarshalStrict(raw, &b); err != nil {
+		return b, fmt.Errorf("DataBoundary: %w", err)
+	}
+	return b, nil
 }
 
 // Validate checks the fields Bonded parses: regions, the cluster's
