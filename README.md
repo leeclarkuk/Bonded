@@ -330,6 +330,19 @@ leaves the UK, and its boundary is Degraded: the chat service sends
 traces to a collector that isn't there, and the backups replicate to a
 bucket that isn't there.
 
+## Usage
+
+```sh
+bonded check -f ./manifests                     # exit 2 if any path leaves a boundary
+bonded check -f ./manifests -o json             # every finding, path and blocked flow
+bonded check -f ./manifests -f ./terraform      # with the Terraform for Snowflake
+bonded check --live --context prod              # the cluster as it is
+bonded controller                               # status and admission, in the cluster
+```
+
+Exit codes: 0 inside every boundary, 2 any path leaves one or can't be
+placed, 1 error.
+
 ## Install
 
 Each [release](https://github.com/leeclarkuk/Bonded/releases) has `bonded`
@@ -356,17 +369,6 @@ make gif             # redraws docs/demo.gif from a real run of the demo
 
 Releases are made by pushing a tag: see [docs/releasing.md](docs/releasing.md).
 
-```sh
-bonded check -f ./manifests                     # exit 2 if any path leaves a boundary
-bonded check -f ./manifests -o json             # every finding, path and blocked flow
-bonded check -f ./manifests -f ./terraform      # with the Terraform for Snowflake
-bonded check --live --context prod              # the cluster as it is
-bonded controller                               # status and admission, in the cluster
-```
-
-Exit codes: 0 inside every boundary, 2 any path leaves one or can't be
-placed, 1 error.
-
 ## Roadmap
 
 1. A GitHub Action for pull requests.
@@ -374,3 +376,7 @@ placed, 1 error.
 3. More of the Terraform: modules, S3 replication and RDS replicas
    written in Terraform rather than Crossplane.
 4. AdminNetworkPolicy, so cluster-wide policy can remove a flow too.
+
+## Licence
+
+[Apache 2.0](LICENSE)
