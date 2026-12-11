@@ -8,6 +8,14 @@ k() { kubectl --context "$ctx" "$@"; }
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 
+# The rollout can finish before the Service routes to the new pod: wait
+# until the webhook answers a dry run.
+for i in $(seq 30); do
+  k apply --dry-run=server -f examples/demo/platform/ > /dev/null 2>&1 && break
+  test "$i" = 30 && { echo "Bonded's webhook doesn't answer"; exit 1; }
+  sleep 2
+done
+
 k apply -f examples/demo/platform/
 k apply -f examples/demo/rag-london/00-boundary.yaml -f examples/demo/rag-leaky/00-boundary.yaml
 
