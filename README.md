@@ -330,6 +330,19 @@ leaves the UK, and its boundary is Degraded: the chat service sends
 traces to a collector that isn't there, and the backups replicate to a
 bucket that isn't there.
 
+## Install
+
+Each [release](https://github.com/leeclarkuk/Bonded/releases) has `bonded`
+for Linux, macOS and Windows, with checksums, and an image for the
+controller, `ghcr.io/leeclarkuk/bonded:VERSION` (the version without its
+`v`, such as `0.1.0`). To run a release in a cluster, set that image in
+[deploy/bonded.yaml](deploy/bonded.yaml), which uses a local build. Or
+build from source:
+
+```sh
+go install github.com/leeclarkuk/Bonded/cmd/bonded@latest
+```
+
 ## Build
 
 ```sh
@@ -340,6 +353,8 @@ make kind-validate   # dry-runs the test manifests and the demo against real CRD
 make tf-validate     # checks the Snowflake Terraform against the provider's schema
 make gif             # redraws docs/demo.gif from a real run of the demo
 ```
+
+Releases are made by pushing a tag: see [docs/releasing.md](docs/releasing.md).
 
 ```sh
 bonded check -f ./manifests                     # exit 2 if any path leaves a boundary

@@ -20,6 +20,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/leeclarkuk/Bonded/internal/controller"
+	"github.com/leeclarkuk/Bonded/internal/version"
 )
 
 // cluster is how to reach a cluster.
@@ -109,7 +110,7 @@ func runController(args []string, stderr io.Writer) int {
 		}()
 	}
 	go c.Run(ctx)
-	log.Info("controller started", "resync", resync.String())
+	log.Info("controller started", "version", version.Version, "commit", version.Commit, "resync", resync.String())
 	select {
 	case <-ctx.Done():
 		return 0

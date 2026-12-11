@@ -20,6 +20,7 @@ import (
 	"github.com/leeclarkuk/Bonded/api/v1alpha1"
 	"github.com/leeclarkuk/Bonded/internal/check"
 	"github.com/leeclarkuk/Bonded/internal/load"
+	"github.com/leeclarkuk/Bonded/internal/version"
 )
 
 type multi []string
@@ -32,11 +33,16 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 const usage = `usage:
   bonded check -f <file|dir> [-f ...] [-n namespace] [-o text|json] [--max N]
   bonded check --live [--kubeconfig file] [--context name] [-o text|json] [--max N]
-  bonded controller [--kubeconfig file] [--context name] [--in-cluster] [--resync 30s] [--webhook-addr :9443] [--cert-dir /certs]`
+  bonded controller [--kubeconfig file] [--context name] [--in-cluster] [--resync 30s] [--webhook-addr :9443] [--cert-dir /certs]
+  bonded version`
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "controller" {
 		return runController(args[1:], stderr)
+	}
+	if len(args) > 0 && args[0] == "version" {
+		fmt.Fprintln(stdout, version.String())
+		return 0
 	}
 	if len(args) == 0 || args[0] != "check" {
 		fmt.Fprintln(stderr, usage)
