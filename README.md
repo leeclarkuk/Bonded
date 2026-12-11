@@ -318,6 +318,7 @@ object are left out, so a cluster reads as its manifests do.
 
 ```sh
 make deploy         # builds the image, and runs Bonded in the kind cluster
+make e2e            # applies the demo with kubectl: rag-leaky's paths out are refused
 make argocd-demo    # Argo CD syncs both stacks from an in-cluster git server
 ```
 

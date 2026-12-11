@@ -35,7 +35,7 @@ VALIDATE ?= testdata/storage testdata/kafka testdata/telemetry testdata/models t
 NAMESPACES := $(wildcard $(addsuffix /00-namespaces.yaml,$(VALIDATE)) $(addsuffix /*/00-namespaces.yaml,$(VALIDATE)))
 SETUP := $(NAMESPACES) $(filter-out $(NAMESPACES),$(wildcard $(addsuffix /00-*.yaml,$(VALIDATE)) $(addsuffix /*/00-*.yaml,$(VALIDATE))))
 
-.PHONY: build test lint demo gif kind-up kind-crds kind-validate kind-down tf-validate image deploy argocd-demo
+.PHONY: build test lint demo gif kind-up kind-crds kind-validate kind-down tf-validate image deploy e2e argocd-demo
 
 build:
 	$(GO) build -o bin/bonded ./cmd/bonded
@@ -138,6 +138,11 @@ deploy: kind-crds image
 	hack/webhook-certs.sh kind-$(CLUSTER)
 	kubectl --context kind-$(CLUSTER) -n bonded-system rollout restart deployment/bonded
 	kubectl --context kind-$(CLUSTER) -n bonded-system rollout status deployment/bonded --timeout=120s
+
+# Applies the demo with kubectl against Bonded's webhook, as CI does:
+# rag-london is admitted, and rag-leaky's three paths out are refused.
+e2e: deploy
+	hack/e2e.sh kind-$(CLUSTER)
 
 # The full demo: Argo CD syncs both stacks from an in-cluster git server.
 # rag-london syncs and is Healthy; Bonded refuses rag-leaky's collector,
